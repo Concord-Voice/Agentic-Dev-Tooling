@@ -12,7 +12,7 @@
     "sha256": "ea2ab9aa17d0977815f226553cfb74dd9dda389aa4f895461dee795e900bcf32"
   },
   "dev-lifecycle/SKILL.md": {
-    "sha256": "9590ccb87c673d6e4f1494288dde3a5ff9b6cc101f782abdd79b2a54eeba59cb",
+    "sha256": "d1a4f555bc74e0cdc977fbecaf04edae6ee228c0133f06fab7c993e9e3581f1f",
     "edits": [
       [13, 13, ""],
       [51, 68, "> source \"${FLEET_SKILLS:?}/_shared/repo-config.sh\" && fleet_load_config \"$RC_OID\" || { echo \"Unknown default-branch configuration\" >&2; return 1 2>/dev/null || exit 1; }"],

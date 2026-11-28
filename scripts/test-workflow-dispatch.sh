@@ -98,9 +98,11 @@ JS
   sed '1,/^}$/d' "$panel"
   cat <<'JS'
 }
-assert.doesNotMatch(meta.whenToUse, /inputTrust/)
+assert.match(meta.whenToUse, /inputTrust.*trusted-project/)
 const brief = {issue: 7, brief: 'fixture', backend: true}
-const design = await runPanel(brief)
+await assert.rejects(runPanel(brief), /dispatch each seat for issue, PR or Git evidence/)
+assert.deepEqual(calls, [])
+const design = await runPanel({...brief, inputTrust: 'trusted-project'})
 assert.deepEqual(calls, ['architect:philosophy', 'system-engineer', 'architect:synthesis'])
 assert.equal(design.finalSpec, 'architect:synthesis')
 JS
