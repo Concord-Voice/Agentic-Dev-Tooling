@@ -90,15 +90,15 @@ for name, model, effort in [
 
 security = (claude / "security-reviewer.md").read_text()
 assert "tools: Read, Grep, Glob\n" in security and "Bash(" not in security
-assert "trusted base revision" in security and "independently confined read-only session" in security
+assert "trusted base revision" in security and "diff and base policy as evidence in the prompt" in security
 for name in ["code-reviewer", "docs-reviewer", "frontend-reviewer", "migration-reviewer",
              "scope-reviewer", "security-reviewer"]:
     reviewer = tomllib.loads((codex / (name + ".toml")).read_text())
     claude_reviewer = (claude / (name + ".md")).read_text()
     assert "tools: Read, Grep, Glob\n" in claude_reviewer and "Bash(" not in claude_reviewer
-    assert "independently confined read-only session" in claude_reviewer
+    assert "in the prompt" in claude_reviewer and "confined" not in claude_reviewer
     assert reviewer["features"] == analyst["features"]
-    assert "independent Codex review worker" in reviewer["description"]
+    assert "optional independent Codex review worker" in reviewer["description"]
     assert "scripts/codex-isolated-review.py" in reviewer["developer_instructions"]
 researcher = tomllib.loads((codex / "researcher.toml").read_text())
 assert "npx ctx7" not in researcher["developer_instructions"]
@@ -107,15 +107,15 @@ assert "root discovery instructions" not in researcher["developer_instructions"]
 assert "reads and greps" not in (claude / "researcher.md").read_text()
 for role_name in ("architect", "system-engineer", "backend-developer", "frontend-developer"):
     native = tomllib.loads((codex / (role_name + ".toml")).read_text())
-    assert "cited documentation returned by the isolated researcher" in native["developer_instructions"]
+    assert "cited documentation returned by the researcher" in native["developer_instructions"]
     claude_profile = (claude / (role_name + ".md")).read_text()
-    assert "cited documentation returned by the isolated researcher" in claude_profile
+    assert "cited documentation returned by the researcher" in claude_profile
     tools_lines = [line for line in claude_profile.split("---\n", 2)[1].splitlines() if line.startswith("tools: ")]
     assert len(tools_lines) == 1, f"{role_name} needs an explicit Claude tool list"
     assert "context7" not in tools_lines[0].lower()
     assert "context7" not in str(native.get("mcp_servers", {})).lower()
     for instructions in (claude_profile, native["developer_instructions"]):
-        assert "pending until the caller supplies the citation" in instructions
+        assert "ask the caller for a researcher lookup" in instructions
 profile = (root / "claude/.claude/agents/researcher.md").read_text().split("---\n", 2)[1]
 assert profile.split("tools: ",1)[1].splitlines()[0].split(", ") == ["mcp__context7__resolve-library-id", "mcp__context7__query-docs"]
 assert not researcher["features"]["shell_tool"] and "apps" not in researcher["features"]
