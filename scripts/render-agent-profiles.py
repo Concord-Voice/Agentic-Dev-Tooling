@@ -107,11 +107,13 @@ def render_codex(source, header, body, description, tools):
                    "tell the parent which evidence is needed. Return design Markdown for the parent "
                    "to apply to the approved documentation path.\n\n")
     elif name == "researcher":
-        description = "Use only in an independently restricted research session. " + description
-        policy += ("Start a fresh documentation session without a checkout, inherited conversation "
-                   "or repository read tools. Verify that only the two Context7 operations are available "
-                   "before supplying a public package name, version and API question. Report the "
-                   "missing documentation checkpoint when the host cannot isolate that session.\n\n")
+        # ponytail: Codex roles inherit the parent's MCP servers and a role file cannot narrow them.
+        policy += ("Work from a fresh documentation session without a checkout or inherited conversation "
+                   "when the host allows it. On this client you inherit every MCP server the parent session "
+                   "has; this role file cannot limit you to Context7. Call only the two Context7 operations, "
+                   "even when others are present. The rule against secrets, credentials or repository "
+                   "contents in a question is the only control on what leaves this session. If Context7 "
+                   "is unavailable, report the failed lookup to the caller.\n\n")
     lines = (policy + body).split("\n")
     instructions = "\n".join(quote(line)[1:-1] for line in lines)
     content = (
@@ -183,12 +185,6 @@ def render(source, platform):
         body += "\n\nSource skill dependencies: " + ", ".join(skills) + (
             ". Resolve them using the active client's catalog and report missing dependencies."
         )
-    if platform == "codex" and name == "researcher":
-        # ponytail: Codex roles inherit the parent's MCP servers and a role file cannot narrow them.
-        body += ("\n\nOn this client you inherit every MCP server the parent session has; this role "
-                 "file cannot limit you to Context7. Call only the Context7 tools. The rule against "
-                 "secrets, credentials or repository contents in a question is the only control on "
-                 "what leaves this session.")
     body += f"\n\nReturn the available evidence within {turns} turns."
     if platform == "codex":
         return render_codex(source, header, body, description, tools)

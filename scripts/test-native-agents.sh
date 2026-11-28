@@ -103,6 +103,8 @@ for name in ["code-reviewer", "docs-reviewer", "frontend-reviewer", "migration-r
 researcher = tomllib.loads((codex / "researcher.toml").read_text())
 assert "npx ctx7" not in researcher["developer_instructions"]
 assert "without a checkout" in researcher["developer_instructions"]
+assert "Verify that only the two" not in researcher["developer_instructions"]
+assert "independently restricted" not in researcher["description"]
 assert "root discovery instructions" not in researcher["developer_instructions"]
 assert "inherit every MCP server the parent session has" in researcher["developer_instructions"]
 assert "inherit every MCP server" not in (claude / "researcher.md").read_text()
