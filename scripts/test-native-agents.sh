@@ -104,6 +104,8 @@ researcher = tomllib.loads((codex / "researcher.toml").read_text())
 assert "npx ctx7" not in researcher["developer_instructions"]
 assert "without a checkout" in researcher["developer_instructions"]
 assert "root discovery instructions" not in researcher["developer_instructions"]
+assert "inherit every MCP server the parent session has" in researcher["developer_instructions"]
+assert "inherit every MCP server" not in (claude / "researcher.md").read_text()
 assert "reads and greps" not in (claude / "researcher.md").read_text()
 for role_name in ("architect", "system-engineer", "backend-developer", "frontend-developer"):
     native = tomllib.loads((codex / (role_name + ".toml")).read_text())

@@ -183,6 +183,12 @@ def render(source, platform):
         body += "\n\nSource skill dependencies: " + ", ".join(skills) + (
             ". Resolve them using the active client's catalog and report missing dependencies."
         )
+    if platform == "codex" and name == "researcher":
+        # ponytail: Codex roles inherit the parent's MCP servers and a role file cannot narrow them.
+        body += ("\n\nOn this client you inherit every MCP server the parent session has; this role "
+                 "file cannot limit you to Context7. Call only the Context7 tools. The rule against "
+                 "secrets, credentials or repository contents in a question is the only control on "
+                 "what leaves this session.")
     body += f"\n\nReturn the available evidence within {turns} turns."
     if platform == "codex":
         return render_codex(source, header, body, description, tools)
