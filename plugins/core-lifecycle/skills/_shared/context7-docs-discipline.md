@@ -83,13 +83,12 @@ with the public library name, version and API question. Never include secrets, c
 repository contents in the question; strip them before dispatch. Keep repository inspection with
 the caller.
 
-1. The researcher resolves the library with Context7 (`resolve-library-id`, or
-   `npx ctx7@latest library <name> "<question>"`).
-2. It queries the pinned version's documentation (`query-docs`, or `npx ctx7@latest docs <id> "<question>"`).
+1. The researcher resolves the library with the Context7 `resolve-library-id` operation.
+2. It queries the pinned version's documentation with `query-docs`.
 3. It returns the library ID, version and cited documentation URL, and names any gap
    or version mismatch. The caller supplies the citations to the roles that need them.
-   If the researcher cannot reach Context7, the caller runs the two `ctx7` commands
-   itself. If the lookup still fails, record the gap in the plan and continue.
+   If the researcher cannot reach Context7, record the failed lookup in the plan and
+   continue. Never build a shell command from a library name or question.
 
 Record what you fetched: add the resolved library-id + doc URL to the issue's
 `## References` (issue-creation) or note it in the plan / task notes (dev-lifecycle).
@@ -103,7 +102,7 @@ Record what you fetched: add the resolved library-id + doc URL to the issue's
 | "I'll fetch the docs later, before I commit." | "Later" is the deferral that never fires under pressure. Fetch BEFORE you design / write the dependency code. |
 | "I already know this API." | The org rule is explicit: use Context7 *even when you think you know* — your training data may predate the pinned version. |
 | "The library isn't named in the issue." | The trigger is the file surface / API you touch, not the issue's wording. |
-| "Context7 tools aren't loaded." | Dispatch the researcher, or run `npx ctx7@latest library` and `docs` yourself. |
+| "Context7 tools aren't loaded." | Dispatch the researcher. If it cannot reach Context7 either, record the failed lookup and continue. |
 
 ## Red flags — STOP and fetch
 

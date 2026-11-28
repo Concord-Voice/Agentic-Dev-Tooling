@@ -57,7 +57,8 @@ for skill, expected in ((issue, 1), (lifecycle, 2)):
     for step in steps:
         assert "dispatch the `researcher`" in step and "public library name, version and API question" in step
         assert "fresh researcher session" not in step
-assert "npx ctx7@latest" in context7 and "isolated researcher" not in context7
+assert "ctx7" not in context7 and "isolated researcher" not in context7
+assert "Never build a shell command from a library name or question" in context7
 for skill in (issue, lifecycle):
     gate = section(skill, "<DISPATCH-GATE>", "</DISPATCH-GATE>")
     assert "lifecycle-agent-dispatch.md#native-dispatch" in gate

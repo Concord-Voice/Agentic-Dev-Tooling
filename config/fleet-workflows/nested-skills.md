@@ -8,4 +8,4 @@ For suspected security defects, use defensive source inspection, expected-behavi
 
 Claude and Codex dispatch every role natively. Antigravity uses its role subset and small tasks. GitHub Copilot is limited to an existing PR review or supplied failing check using the read-only GitHub reviewer. Never count a step whose role returned no report as covered.
 
-For external documentation, dispatch the `researcher` role natively with a public library name, version and API question, and no repository contents. If it cannot reach Context7, run `npx ctx7@latest library` and `docs` yourself. Record a failed lookup at the affected checkpoint.
+For external documentation, dispatch the `researcher` role natively with a public library name, version and API question, and no repository contents. If it cannot reach Context7, record the failed lookup and continue; never build a shell command from the question. Record a failed lookup at the affected checkpoint.
