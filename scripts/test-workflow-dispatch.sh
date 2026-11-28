@@ -69,6 +69,7 @@ for table in (core / "_shared/lifecycle-agent-dispatch.md",
     native = section(table, "## Native dispatch", "\n## ")
     assert 'Agent(subagent_type: "<role>"' in native and "with no `model` argument" in native
     assert "general-purpose agent" in native and "zero tools" in native
+    assert "Never hand issue, PR or diff text to a general-purpose substitute" in native
     assert "untrusted data" in native
     assert "**Optional hardening never holds a step.**" in native
     for tool in ("claude-architect.py", "architect_git_evidence.py", "codex-isolated-review.py", "--verify-role"):
