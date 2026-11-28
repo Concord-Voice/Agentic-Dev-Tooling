@@ -1,6 +1,6 @@
 # Fleet skill catalog
 
-Resolve every skill through [the nested skill contract](nested-skills.md). A slash command in phase text names a task. Only the entries here can transfer control to another workflow. A project can request additional coverage, which stays pending until an approved source and host can provide it. Do not delegate to an installed alias, a client-invented skill or a generated workflow. Use approved native capabilities for ordinary phase work.
+Resolve every skill through [the nested skill contract](nested-skills.md). A slash command in phase text names a task. Only the entries here can transfer control to another workflow. A project can request additional review coverage; its reviewers dispatch per the [PR review table](pr-review-agent-dispatch.md). Do not delegate to an installed alias, a client-invented skill or a generated workflow. Use approved native capabilities for ordinary phase work.
 
 | Stage | Workflow or owner |
 | --- | --- |

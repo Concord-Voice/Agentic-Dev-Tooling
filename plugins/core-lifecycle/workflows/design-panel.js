@@ -1,7 +1,7 @@
 export const meta = {
   name: 'design-panel',
   description: 'Phase-2 Architecture & Design panel: architect philosophy → parallel specialists → frontend reconciliation → architect synthesis',
-  whenToUse: 'Use for Phase 2 when the parent classifies the brief as trusted project material and sets inputTrust to trusted-project. For issue, PR or Git evidence, use the lifecycle role table to dispatch each seat individually and launch the isolated Claude architect.',
+  whenToUse: 'Use for Phase 2 when the parent classifies the brief as trusted project material and sets inputTrust to trusted-project. For issue, PR or Git evidence, use the lifecycle role table to dispatch each seat individually per Native dispatch.',
   phases: [
     { title: 'Philosophy', detail: 'architect drafts the design philosophy the panel builds against', model: 'opus' },
     { title: 'Panel', detail: 'system-engineer / ui-designer / ux-designer work the brief in parallel' },

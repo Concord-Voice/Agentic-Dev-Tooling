@@ -67,7 +67,7 @@ Three rules make this skill work in ANY repo:
 </CONFIG>
 
 <DISPATCH-GATE>
-Run named skills through the [nested skill contract](../_shared/nested-skills.md). Dispatch named agents with the active client's delegation tool and the advertised role that implements the requested task. Keep each mandatory dispatch and checkpoint. If the required role or tool is unavailable, identify the blocked step before continuing dependent work. Follow [Claude architect dispatch](../_shared/lifecycle-agent-dispatch.md#claude-architect-dispatch) or [Codex architect dispatch](../_shared/lifecycle-agent-dispatch.md#codex-architect-dispatch) for every issue, PR or Git evidence handoff to the architect.
+Run named skills through the [nested skill contract](../_shared/nested-skills.md). Dispatch named agents with the active client's delegation tool and the advertised role that implements the requested task. Keep each mandatory dispatch and checkpoint. Dispatch every role, the architect included, per [Native dispatch](../_shared/lifecycle-agent-dispatch.md#native-dispatch).
 </DISPATCH-GATE>
 
 <CHECKPOINT-DISCIPLINE>
@@ -226,7 +226,7 @@ For each issue to be created (parent + any children), generate the body using th
 
 ### Step 1 — Gather documentation references
 
-**Context7 docs discipline.** Identify the third-party APIs this issue will touch. For each, dispatch a fresh researcher session with only the public library name, version and API question per the [shared documentation procedure](../_shared/context7-docs-discipline.md). Record the returned library ID and cited documentation URL in `## References`. Record missing evidence and leave the affected dependency decision pending. Skip this step for changes with no external dependency surface.
+**Context7 docs discipline.** Identify the third-party APIs this issue will touch. For each, dispatch the `researcher` with the public library name, version and API question per the [shared documentation procedure](../_shared/context7-docs-discipline.md). Record the returned library ID and cited documentation URL in `## References`, or note a failed lookup there. Skip this step for changes with no external dependency surface.
 
 Glob `.claude/rules/*.md` and match the discovered rule files against the topic's keywords/surfaces to identify applicable domain rules. Read each matching rule and treat it as a hard constraint — in particular, any rule whose subject matter is directly touched by the change (e.g. a crypto/key rule when key material is involved, a migrations rule when SQL schema changes) is MANDATORY to cite. Do not assume specific rule filenames; use whatever `*.md` files the repo actually ships under `.claude/rules/`.
 
