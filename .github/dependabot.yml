@@ -1,6 +1,8 @@
 # Version updates: weekly, minor+patch grouped into one PR per ecosystem, majors alone.
 # cooldown holds version updates until a release is 7 days old. Security updates ignore
 # cooldown and the schedule, so they still open as soon as an advisory has a fix.
+# Dependabot only scans .github/workflows, so pins in templates/sync-tooling.yml are
+# updated by hand.
 version: 2
 updates:
   - package-ecosystem: github-actions
