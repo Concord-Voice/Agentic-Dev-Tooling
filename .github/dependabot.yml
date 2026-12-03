@@ -1,0 +1,35 @@
+# Version updates: weekly, minor+patch grouped into one PR per ecosystem, majors alone.
+# cooldown holds version updates until a release is 7 days old. Security updates ignore
+# cooldown and the schedule, so they still open as soon as an advisory has a fix.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/New_York
+    cooldown:
+      default-days: 7
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: chore
+
+  # Hash-pinned helper for the protected SonarCloud job.
+  - package-ecosystem: pip
+    directory: /scripts
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/New_York
+    cooldown:
+      default-days: 7
+    groups:
+      pip-minor-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: chore
