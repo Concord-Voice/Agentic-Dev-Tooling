@@ -1,7 +1,8 @@
-# Version updates: weekly, minor+patch grouped into one PR per ecosystem, majors alone.
-# GitHub Actions get security updates only (no entry below): routine pin bumps would run
-# an unvetted action in PR CI before anyone checks its provenance. Upgrade pins by hand.
-# cooldown holds version updates until a release is 7 days old. Security updates ignore
+# Version updates: pip weekly (minor+patch grouped, majors alone); GitHub Actions monthly, all
+# grouped into one PR with a 14-day cooldown. SHA pins never get Dependabot security PRs, so
+# this is the only automated path. Dependabot PRs open ready for review, so the bumped action
+# runs in PR CI at once; check its provenance before merging.
+# cooldown holds version updates until a release is old enough. Security updates ignore
 # cooldown and the schedule, so they still open as soon as an advisory has a fix.
 version: 2
 updates:
@@ -18,5 +19,19 @@ updates:
     groups:
       pip-minor-patch:
         update-types: [minor, patch]
+    commit-message:
+      prefix: chore
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+      time: "06:00"
+      timezone: America/New_York
+    cooldown:
+      default-days: 14
+    groups:
+      actions:
+        patterns: ["*"]
     commit-message:
       prefix: chore
