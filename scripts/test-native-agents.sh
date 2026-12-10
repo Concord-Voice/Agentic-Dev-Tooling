@@ -130,21 +130,24 @@ assert {(p.stem) for p in google.glob("*.md")} == {
 for path in google.glob("*.md"):
     fields = path.read_text().split("---\n", 2)[1].splitlines()
     tools = json.loads(next(x for x in fields if x.startswith("tools: "))[7:])
+    desc = json.loads(next(x for x in fields if x.startswith("description: "))[13:])
     assert "model: flash" in fields
     assert "run_command" not in tools
+    assert len(desc) <= 60, f"Antigravity description too long for budget: {path.stem} ({len(desc)} chars)"
+    assert len(tools) == len(set(tools)), f"Duplicate tools in {path.stem}: {tools}"
     if path.stem == "feedback-analyst":
         assert tools == []
     if path.stem == "docs-writer":
-        assert set(tools) == {"view_file", "write_to_file", "replace_file_content", "grep_search", "find_by_name"}
+        assert set(tools) == {"read_file", "write_file", "edit_file"}
         assert "scripts/architect_git_evidence.py" in path.read_text()
     if path.stem == "test-writer":
         profile = path.read_text()
-        assert "replace_file_content" in tools and "write_to_file" in tools
+        assert set(tools) == {"read_file", "write_file", "edit_file"}
         assert "does not grant these source operations: Bash." in profile
         assert "exact validation command" in profile and "unexecuted" in profile
         assert "caller runs the tests" in profile
     if path.stem.endswith("-reviewer"):
-        assert set(tools) == {"view_file", "grep_search", "find_by_name"}
+        assert set(tools) == {"read_file"}
 assert [p.name for p in github.iterdir()] == ["code-reviewer.agent.md"]
 copilot = (github / "code-reviewer.agent.md").read_text()
 assert "tools: [read, search]" in copilot and "model: claude-opus-5.5" in copilot
