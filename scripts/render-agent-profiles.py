@@ -135,23 +135,34 @@ def render_codex(source, header, body, description, tools):
     return content
 
 
+ANTIGRAVITY_DESCRIPTIONS = {
+    "code-reviewer": "PR code quality, patterns, error handling.",
+    "docs-reviewer": "Read-only docs drift and redundancy check.",
+    "docs-writer": "Drafts docs fixes from reviewer findings.",
+    "feedback-analyst": "Clusters feedback records and duplicates.",
+    "test-writer": "Writes focused tests for caller to run.",
+}
+
+
 def antigravity_fields(name, description, tools, body):
-    # Translate only unscoped file operations. Glob/search and constrained
-    # shell calls never turn into a general-purpose shell grant.
-    mapping = {"Read": "view_file", "Grep": "grep_search", "Glob": "find_by_name",
-               "Write": "write_to_file", "Edit": "replace_file_content"}
+    # Translate only unscoped file operations to Antigravity's native static
+    # tool registry. Constrained shell calls never turn into a shell grant.
+    mapping = {"Read": "read_file", "Grep": "read_file", "Glob": "read_file",
+               "Write": "write_file", "Edit": "edit_file"}
     source_tools = [] if tools == "[]" else tools.split(", ")
-    available = [mapping[t] for t in source_tools if t in mapping]
+    available = list(dict.fromkeys(mapping[t] for t in source_tools if t in mapping))
     omitted = [t for t in source_tools if t not in mapping]
     main_agent = "false" if name == "feedback-analyst" else "true"
     fields = f"tools: {json.dumps(available)}\nmainAgent: {main_agent}\nsubagent: true\nmodel: flash"
     if omitted:
         body = ("This client does not grant these source operations: " + ", ".join(omitted)
                 + ". Return required commands to the caller for execution.\n\n" + body)
+    description = ANTIGRAVITY_DESCRIPTIONS.get(name, description)
     if name == "test-writer":
-        description = "Writes focused tests and hands their execution back to the caller."
-        body = ("Write the tests, identify the exact validation command and report them as "
-                "unexecuted. The caller runs the tests and records the result.\n\n" + body)
+        body = ("Modify only test files, list changed paths for the caller to verify before "
+                "running tests or staging, identify the exact validation command and report "
+                "them as unexecuted. The caller verifies paths, runs the tests and records "
+                "the result.\n\n" + body)
     return description, fields, body
 
 
