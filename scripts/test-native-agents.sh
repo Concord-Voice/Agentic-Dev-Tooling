@@ -144,8 +144,9 @@ for path in google.glob("*.md"):
         profile = path.read_text()
         assert set(tools) == {"read_file", "write_file", "edit_file"}
         assert "does not grant these source operations: Bash." in profile
+        assert "Modify only test files" in profile and "list changed paths" in profile
         assert "exact validation command" in profile and "unexecuted" in profile
-        assert "caller runs the tests" in profile
+        assert "caller verifies paths, runs the tests" in profile
     if path.stem.endswith("-reviewer"):
         assert set(tools) == {"read_file"}
 assert [p.name for p in github.iterdir()] == ["code-reviewer.agent.md"]

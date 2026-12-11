@@ -159,8 +159,10 @@ def antigravity_fields(name, description, tools, body):
                 + ". Return required commands to the caller for execution.\n\n" + body)
     description = ANTIGRAVITY_DESCRIPTIONS.get(name, description)
     if name == "test-writer":
-        body = ("Write the tests, identify the exact validation command and report them as "
-                "unexecuted. The caller runs the tests and records the result.\n\n" + body)
+        body = ("Modify only test files, list changed paths for the caller to verify before "
+                "running tests or staging, identify the exact validation command and report "
+                "them as unexecuted. The caller verifies paths, runs the tests and records "
+                "the result.\n\n" + body)
     return description, fields, body
 
 
