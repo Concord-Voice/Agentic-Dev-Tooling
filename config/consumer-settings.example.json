@@ -34,7 +34,6 @@
       "Edit(~/.config/gcloud/**)",
       "Edit(~/.kube/**)",
       "Edit(~/.claude/plugins/**)",
-      "Write(~/.claude/plugins/**)",
       "Edit(~/.claude/hook-bypass/**)"
     ],
     "allow": [

@@ -55,6 +55,12 @@ for f in "$HERE/config/base.settings.json" "$HERE/config/consumer-settings.examp
   jq -e "$MARKER_GUARD" "$f" >/dev/null || fail "marker-folder deny rule or sandbox denyWrite missing: $f"
 done
 jq -e '.sandbox | has("enabled") | not' "$tmp/.claude/settings.json" >/dev/null || fail "install set sandbox.enabled"
+# Claude Code matches no call against a Write(path), NotebookEdit(path) or MultiEdit(path) rule;
+# Edit(path) governs every file-writing tool. A shipped rule in that form protects nothing.
+DEAD_RULES='[.permissions // {} | .[]? | arrays | .[] | strings | select(test("^(Write|NotebookEdit|MultiEdit)\\("))] | length == 0'
+for f in "$HERE/config/base.settings.json" "$HERE/config/consumer-settings.example.json" "$tmp/.claude/settings.json"; do
+  jq -e "$DEAD_RULES" "$f" >/dev/null || fail "dead Write(...)-style permission rule in $f; use Edit(...)"
+done
 [ ! -d "$tmp/.claude/skills/supervise" ] || fail "fleet installed without --with-fleet"
 [ -f "$tmp/.claude/skills/verify-quality-gate/SKILL.md" ] || fail "verify-quality-gate skill not installed"
 
