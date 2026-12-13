@@ -374,10 +374,12 @@ marker_allows() {
   # A bypass is the developer's local state. A tracked marker came from a commit, possibly a
   # pull request's, so it authorizes nothing. Fail closed: no known root, a marker directory
   # reached through a symlink (it could point at tracked files git will not report), or any
-  # git error means no bypass.
+  # git error means no bypass. Any tracked file in the marker directory, matched without regard
+  # to case (a case-insensitive filesystem opens Feature__x.txt as feature__x.txt), refuses
+  # every bypass.
   [ -n "$REPO_REAL" ] || return 1
   [ "$(cd "$REPO_ROOT/.claude/state/hook-bypass" 2>/dev/null && pwd -P)" = "$REPO_REAL/.claude/state/hook-bypass" ] || return 1
-  rel=$(git -C "$REPO_ROOT" ls-files -- ".claude/state/hook-bypass/${branch_safe}.txt" 2>/dev/null) || return 1
+  rel=$(git -C "$REPO_ROOT" ls-files -- ':(icase).claude/state/hook-bypass/' 2>/dev/null) || return 1
   [ -z "$rel" ] || return 1
   rel="$target"
   [ -n "$REPO_ROOT" ] && [[ "$target" = "$REPO_ROOT"/* ]] && rel="${target#"$REPO_ROOT"/}"

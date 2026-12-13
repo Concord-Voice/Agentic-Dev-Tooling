@@ -239,6 +239,13 @@ JSON
   mv .claude/state/hook-bypass .claude/state/old && ln -s ../../decoy .claude/state/hook-bypass || exit 99
   rc=0; CLAUDE_PROJECT_DIR="$GTMP" "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/services/auth/login.go")" >/dev/null 2>&1 || rc=$?
   [ "$rc" = "2" ] || exit 37
+  # (g) A tracked marker in another letter case is ignored. On a case-insensitive filesystem
+  #     it opens as this branch's marker while an exact-case git query misses it.
+  rm .claude/state/hook-bypass && mv .claude/state/old .claude/state/hook-bypass && git rm -q -r --cached decoy || exit 99
+  rm -f .claude/state/hook-bypass/feature__test.txt
+  echo "services/auth/login.go" > .claude/state/hook-bypass/Feature__test.txt && git add -f .claude/state/hook-bypass/Feature__test.txt || exit 99
+  rc=0; CLAUDE_PROJECT_DIR="$GTMP" "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/services/auth/login.go")" >/dev/null 2>&1 || rc=$?
+  [ "$rc" = "2" ] || exit 38
 )
 mrc=$?; rm -rf "$GTMP"
 case "$mrc" in
@@ -250,6 +257,7 @@ case "$mrc" in
   35) fail "marker: ALLOWED bypass log must name the marker file (feature__test.txt), not just the branch" ;;
   36) fail "marker: a tracked marker must be ignored (file BLOCKED)" ;;
   37) fail "marker: a marker directory reached through a symlink must be ignored (file BLOCKED)" ;;
+  38) fail "marker: a tracked marker in another letter case must be ignored (file BLOCKED)" ;;
   *) fail "marker: unexpected failure ($mrc)" ;;
 esac
 
