@@ -177,7 +177,7 @@ hooks_after="$(jq -c '.hooks' "$tmp/.claude/settings.json")"
 pretooluse_after="$(jq '.hooks.PreToolUse | length' "$tmp/.claude/settings.json")"
 [ "$hooks_before" = "$hooks_after" ] || fail "re-running install.sh claude changed hook wiring"
 [ "$pretooluse_before" = "$pretooluse_after" ] || fail "re-running install.sh claude duplicated PreToolUse hook entries ($pretooluse_before -> $pretooluse_after)"
-[ "$guard_before" = "$(jq -c '{permissions, sandbox}' "$tmp/.claude/settings.json")" ] \
+[[ "$guard_before" == "$(jq -c '{permissions, sandbox}' "$tmp/.claude/settings.json")" ]] \
   || fail "re-running install.sh claude changed permissions or sandbox"
 
 # permissions and sandbox are unioned into an existing project's settings: every project entry
