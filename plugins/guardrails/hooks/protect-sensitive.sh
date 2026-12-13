@@ -158,8 +158,8 @@ list_descendants() {
   # The walk is skipped when git positively reports IGNORED. This is a DELIBERATE
   # fail-open, kept after being removed and measured, not an oversight:
   #
-  #   rm -rf client/desktop/node_modules  ->  @types/node/crypto.d.ts   (/crypto)
-  #   rm -rf client/desktop/dist          ->  dist/preload/preload.js.map (/preload/)
+  #   rm -rf app/node_modules            ->  @types/node/crypto.d.ts   (/crypto)
+  #   rm -rf app/dist                    ->  dist/preload/preload.js.map (/preload/)
   #
   # Under patterns that name a component rather than a full path -- which is what the
   # consuming repo actually configures -- VENDORED and GENERATED files match the same
