@@ -91,7 +91,7 @@
     "sha256": "d02b11c01188708b5b83922739f5f613150d6e07de4efabdd4c410dcbffc0941"
   },
   "issue-creation/SKILL.md": {
-    "sha256": "6c1558ebfc2548ac780d252b5682288c035812eac3b170e28b6447ba3f2b7af8",
+    "sha256": "01e1cf23b28b31d338e910b83d5fe71c93462f96b0d05870f1561b861cf7b2c5",
     "edits": [
       [4, 4, "argument-hint: \"[short topic or title sketch] [--force-standalone] [--parent=ISSUE_URL]\""],
       [23, 26, "On direct or nested entry, bind the intake repository via the verified fleet entry contract. Load its default-branch configuration before planning or mutating issues. Record the verified target repository and ISSUE_CONFIG_OID with the intake. In each fresh shell, bind FLEET_TARGET_REPO and ISSUE_CONFIG_OID from that record and repeat the pinned loader shown in Phase 1 before repository operations. A target or revision change requires a fresh preview and approval. Read the [native sub-issue procedure](../_shared/native-issue-links.md) before interpreting parent arguments, drafting bodies or previewing links."],

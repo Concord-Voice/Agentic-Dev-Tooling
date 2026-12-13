@@ -699,7 +699,7 @@ SUB_ID=$(gh api "repos/$OWNER/$REPO/issues/$NEW" --jq .id)
 gh api --method POST "repos/$OWNER/$REPO/issues/$PARENT/sub_issues" -F sub_issue_id="$SUB_ID"
 
 ACTUAL=$(gh api graphql -f query="{ repository(owner: \"$OWNER\", name: \"$REPO\") { issue(number: $NEW) { parent { number } } } }" --jq '.data.repository.issue.parent.number // "NONE"')
-[ "$ACTUAL" = "$PARENT" ] || echo "parent link missing for #$NEW (got $ACTUAL) — stop and report"
+[ "$ACTUAL" = "$PARENT" ] || { echo "parent link missing for #$NEW (got $ACTUAL) — stop and report" >&2; return 1 2>/dev/null || exit 1; }
 ```
 
 `-F` (not `-f`) sends `sub_issue_id` as an integer; the string form returns HTTP 422.
