@@ -221,6 +221,12 @@ JSON
   [[ "$(psrc)" == 2 ]] || exit 31
   rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/.claude/skills/../../$ENTRY")" >/dev/null 2>&1 || rc=$?
   [[ "$rc" == 2 ]] || exit 31
+  mkdir -p .claude/skills && ln -s ../../services .claude/skills/svc || exit 99
+  rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/.claude/skills/svc/${ENTRY#services/}")" >/dev/null 2>&1 || rc=$?
+  rm -f .claude/skills/svc
+  [[ "$rc" == 2 ]] || exit 31
+  rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/.claude/skills/auth/SKILL.md")" >/dev/null 2>&1 || rc=$?
+  [[ "$rc" == 0 ]] || exit 31
   # (b) A home marker entry (repo-relative path) ALLOWS the file, and the log names the marker.
   mkdir -p "$(dirname "$MARKER")" && echo "$ENTRY" > "$MARKER"
   err="$("$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/$ENTRY")" 2>&1 >/dev/null)"; rc=$?

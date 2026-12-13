@@ -2257,8 +2257,16 @@ if in_marker_area "$FILE_PATH"; then
   exit 2
 fi
 marker_allows "$FILE_PATH" && exit 0
-# Skip non-executable Claude metadata (names may contain security terms). A ".." segment
-# can leave the folder (.claude/skills/../../x), so such a path gets no exemption.
-if [[ "/$FILE_PATH/" != */../* ]] && { [[ "$FILE_PATH" =~ /\.claude/(agents|skills|rules)/ ]] || [[ "$FILE_PATH" =~ ^\.claude/(agents|skills|rules)/ ]]; }; then exit 0; fi
+# Skip non-executable Claude metadata (names may contain security terms) -- judged on where
+# the write lands, so neither ".." nor a symlink under .claude/skills reaches a protected
+# file through it. Only the project's own folders and the user's count.
+abs_path "$FILE_PATH" "${REPO_ROOT:-$PWD}"
+if canonical_path "$ABS"; then
+  meta_c="$CANON"
+  for meta_root in "${REPO_REAL:-}" "${HOME%/}"; do
+    [[ -n "$meta_root" ]] && canonical_path "$meta_root" || continue
+    [[ "$meta_c" =~ ^"$CANON"/\.claude/(agents|skills|rules)/ ]] && exit 0
+  done
+fi
 check_or_die "$FILE_PATH" "Editing security-critical file: $FILE_PATH"
 exit 0
