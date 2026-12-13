@@ -64,11 +64,11 @@ The hook string-matches the prefix in the command text (NOT the inherited env va
 
 **Mechanism.** Write a list of authorized file paths, relative to the project root, to `~/.claude/hook-bypass/<repo-key>/<branch-key>.txt`. The hook reads the file and allows edits to listed paths.
 
-- `<repo-key>` is the canonical path of the directory Claude Code was opened in (`CLAUDE_PROJECT_DIR`, else the checkout's top level) without its leading `/`, with each `/` written as `__` and any other character outside `[A-Za-z0-9._-]` as `_`.
-- `<branch-key>` is the current branch with each `/` written as `__`. A branch with any other unusual character gets no marker.
+- `<repo-key>` is the canonical path of the directory Claude Code was opened in (`CLAUDE_PROJECT_DIR`, else the checkout's top level) without its leading `/`, with each `_` written as `_u`, each space as `_w` and each `/` as `__`. Two paths never share a key. A path with any other character outside `[A-Za-z0-9._ /-]` gets no marker.
+- `<branch-key>` is the current branch with each `/` written as `__`. A branch whose name contains `__` or any other unusual character gets no marker.
 - `bash .claude/hooks/protect-sensitive.sh --marker-path [project-dir]` prints the path for the current branch.
 
-The hook reads markers only from your home folder, never from the repository, so a pull request cannot supply one. It refuses a marker when the marker or any folder from `~/.claude` down to it is a symlink or is not owned by you. Write the marker yourself, in your own terminal: when `protected_patterns` lists `(^|/)\.claude/hook-bypass/` (as the example config does), the agent cannot create or change it, which is the point.
+The hook reads markers only from your home folder, never from the repository, so a pull request cannot supply one. It refuses a marker when the marker or any folder from `~/.claude` down to it is a symlink or is not owned by you. Write the marker yourself, in your own terminal. The hook always protects `~/.claude/hook-bypass/`, whatever the repository configures, so an agent in any repository where the hook runs cannot create or change a marker, which is the point. A session where this hook is not installed is not guarded.
 
 **Use case.** When a spec or plan deliberately edits a security-sensitive file (e.g., a key-rotation feature that touches `/e2ee/`), the brainstorming and writing-plans skills prompt the developer to authorize the bypass once for the branch.
 

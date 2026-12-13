@@ -210,8 +210,9 @@ GTMP="$(mktemp -d)"; HT="$(mktemp -d)"
 { "hooks": { "protected_patterns": ["/auth/"] } }
 JSON
   psrc() { rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/$ENTRY")" >/dev/null 2>&1 || rc=$?; echo "$rc"; }
-  # The documented format: $HOME/.claude/hook-bypass/<canonical root, "/" as "__">/<branch, "/" as "__">.txt
-  real=$(pwd -P); key="${real#/}"; key="${key//\//__}"
+  # The documented format: $HOME/.claude/hook-bypass/<repo-key>/<branch, "/" as "__">.txt, where
+  # repo-key is the canonical root without its leading "/", "_" as "_u", space as "_w", "/" as "__".
+  real=$(pwd -P); key="${real#/}"; key="${key//_/_u}"; key="${key// /_w}"; key="${key//\//__}"
   MARKER=$("$HOOK_BASH" "$HOOKS/protect-sensitive.sh" --marker-path) || exit 42
   [[ "$MARKER" == "$HT/.claude/hook-bypass/$key/feature__test.txt" ]] || exit 42
   # (a) Without a marker, a protected file is BLOCKED.
@@ -250,6 +251,22 @@ JSON
   echo "$ENTRY" > decoy/feature__test.txt && git add -f decoy || exit 99
   mv .claude/state/hook-bypass .claude/state/old && ln -s ../../decoy .claude/state/hook-bypass || exit 99
   [[ "$(psrc)" == 2 ]] || exit 38
+  # (i) Keys are one-to-one: roots that a lossy "/"-to-"__" encoding would merge get different
+  #     keys, and a branch whose name contains "__" (it would share feature/x's key) gets none.
+  mkdir -p "$HT/k/p/q__r" "$HT/k/p__q/r"
+  k1=$("$HOOK_BASH" "$HOOKS/protect-sensitive.sh" --marker-path "$HT/k/p/q__r") || exit 44
+  k2=$("$HOOK_BASH" "$HOOKS/protect-sensitive.sh" --marker-path "$HT/k/p__q/r") || exit 44
+  [[ "$k1" != "$k2" ]] || exit 44
+  git symbolic-ref HEAD refs/heads/feature__test || exit 99
+  "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" --marker-path >/dev/null 2>&1 && exit 44
+  git symbolic-ref HEAD refs/heads/feature/test || exit 99
+  # (j) The marker folder is protected even when the repository configures no patterns.
+  printf '{}' > .claude/repo-config.json
+  rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$MARKER")" >/dev/null 2>&1 || rc=$?
+  [[ "$rc" == 2 ]] || exit 45
+  rc=0; jq -cn --arg c 'echo x > ~/.claude/hook-bypass/k/feature__test.txt' '{tool_name:"Bash",tool_input:{command:$c}}' \
+    | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
+  [[ "$rc" == 2 ]] || exit 45
   # (h) The example config's tooling pattern stops an agent from writing a home marker.
   jq '{hooks:{protected_patterns:.hooks.protected_patterns}}' "$HERE/../config/repo-config.example.json" > .claude/repo-config.json || exit 99
   rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$MARKER")" >/dev/null 2>&1 || rc=$?
@@ -266,6 +283,8 @@ case "$mrc" in
   36) fail "marker: a symlinked folder under ~/.claude must be refused (file BLOCKED)" ;;
   37) fail "marker: a marker for another repo or branch must allow nothing (file BLOCKED)" ;;
   38) fail "marker: a marker inside the repository must allow nothing (file BLOCKED)" ;;
+  44) fail "marker: repo and branch keys must be one-to-one (distinct roots, no key for a branch with __)" ;;
+  45) fail "marker: the marker folder must be protected even with no configured patterns" ;;
   43) fail "marker: the example tooling pattern must block writing a home marker" ;;
   42) fail "marker: --marker-path must print \$HOME/.claude/hook-bypass/<repo-key>/<branch-key>.txt" ;;
   *) fail "marker: unexpected failure ($mrc)" ;;

@@ -77,17 +77,20 @@ set -o pipefail
 
 # bypass_marker_path <canonical project root> — prints this branch's marker path:
 #   $HOME/.claude/hook-bypass/<repo-key>/<branch-key>.txt
-# <repo-key> is the root without its leading "/", each "/" written as "__" and any other
-# character outside [A-Za-z0-9._-] as "_". <branch-key> is the current branch with "/"
-# written as "__"; a branch with any other unusual character gets no marker.
+# <repo-key> is the root without its leading "/", with "_" written as "_u", a space as "_w"
+# and "/" as "__". The encoding is one-to-one, so two roots never share a key; a root with any
+# other character gets no marker. <branch-key> is the current branch with "/" written as "__";
+# a branch containing "__" or any character outside [A-Za-z0-9._/-] gets no marker.
 bypass_marker_path() {
-  local root="$1" branch branch_key repo_key
+  local root="$1" branch branch_key repo_key root_ok='^[A-Za-z0-9._ /-]+$'
   [[ "$root" == /?* && "${HOME%/}" == /?* ]] || return 1
   branch=$(git branch --show-current 2>/dev/null) || return 1
+  [[ "$branch" != *__* ]] || return 1
   branch_key="${branch//\//__}"
   [[ "$branch_key" =~ ^[A-Za-z0-9._-]+$ ]] || return 1
-  repo_key="${root#/}"; repo_key="${repo_key//\//__}"
-  repo_key=$(printf '%s' "$repo_key" | LC_ALL=C tr -c 'A-Za-z0-9._-' '_')
+  repo_key="${root#/}"
+  [[ "$repo_key" =~ $root_ok ]] || return 1
+  repo_key="${repo_key//_/_u}"; repo_key="${repo_key// /_w}"; repo_key="${repo_key//\//__}"
   printf '%s/.claude/hook-bypass/%s/%s.txt\n' "${HOME%/}" "$repo_key" "$branch_key"
 }
 
@@ -109,7 +112,7 @@ marker_trusted() {
 if [[ "${1:-}" == --marker-path ]]; then
   MP_ROOT="${2:-${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null)}}"
   MP_ROOT=$(cd "$MP_ROOT" 2>/dev/null && pwd -P) && bypass_marker_path "$MP_ROOT" && exit 0
-  echo "No marker path: no project directory, no named branch, or a branch name with characters outside [A-Za-z0-9._/-]." >&2
+  echo "No marker path: no project directory, a project path with characters outside [A-Za-z0-9._ /-], no named branch, or a branch name with \"__\" or characters outside [A-Za-z0-9._/-]." >&2
   exit 1
 fi
 # A hook that outlives the harness timeout is skipped, which fails OPEN, and the
@@ -175,9 +178,11 @@ RC_DEFAULT=""
 declare -F rc_default_config >/dev/null && RC_DEFAULT=$(rc_default_config "$REPO_ROOT") || RC_DEFAULT=""
 PROTECTED_PATTERNS=$( { [[ -f "$RC_FILE" ]] && jq -r '.hooks.protected_patterns[]? // empty' "$RC_FILE"
   [[ -n "$RC_DEFAULT" ]] && jq -r '.hooks.protected_patterns[]? // empty' <<<"$RC_DEFAULT"; } 2>/dev/null | awk 'NF && !seen[$0]++')
-# No patterns means nothing is protected, so skip the walk instead of paying for it
-# on every Bash call. A marker can only widen what is allowed, so it does not matter here.
-[[ -n "$PROTECTED_PATTERNS" ]] || exit 0
+# The marker folder is always protected, whatever the repository configures: markers are
+# keyed per repository but live in one folder, so an agent in a repository with no patterns
+# could otherwise write a marker that authorizes edits in another. This means the walk below
+# runs on every call, configured or not.
+PROTECTED_PATTERNS=$(printf '%s\n%s\n' "$PROTECTED_PATTERNS" '(^|/)\.claude/hook-bypass(/|$)' | awk 'NF && !seen[$0]++')
 
 # list_descendants <repo-relative-dir> — what a recursive delete of it would take.
 #
