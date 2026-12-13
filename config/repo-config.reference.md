@@ -60,6 +60,9 @@ Read it with `scripts/repo-config.sh` (`rc_get '<jq-filter>' [default]`, `rc_has
 | `feedback_triage.routing` | object (`surface -> owner/repo`) | unset → all items route to `.tracker` | feedback-triage: optional surface-to-owning-repo map; multi-repo work puts parent epic in primary owner with sub-issues in sibling owners |
 | `feedback_triage.disclosure` | `repo` \| `internal` | `internal` | feedback-triage: how the public marker names the tracker issue: `repo#N` (names shown) or opaque `internal#N` (private names withheld) |
 | `feedback_triage.sentinel_prefix` | string | `feedback-triage` | feedback-triage: HTML-comment marker prefix (`<!-- {prefix}:status v1 -->`) |
+| `feedback_triage.release_windows` | object (`release-label value -> {token, display}`) | `{}` → the label value is the token and is shown verbatim | feedback-triage: stored marker token and public wording for each `release:` label value; `future` is built in |
+| `feedback_triage.default_release` | string | unset → `/issue-creation` chooses | feedback-triage: `release:` label value suggested for new tracker issues |
+| `feedback_triage.release_tag_prefix` | string | unset → plain `vX.Y.Z` tags | feedback-triage: prefix of the release tags that prove a fix shipped |
 | `release.frontend_dir` / `.backend_dir` | string | `frontend` / `backend` | release-checklist |
 | `release.tag_prefix` | string | `v` | release-checklist, release-notes |
 | `release.workflow` | string | `release.yml` | release-checklist |
