@@ -481,23 +481,23 @@ class FleetWorkflowTests(unittest.TestCase):
 
     def test_arrival_monitor_uses_pre_identity_snapshots(self):
         served = fleet.resolve(self.cache, "dev-lifecycle")
-        native = fleet.ROOT / fleet.CORE / "dev-lifecycle/SKILL.md"
-        for entry in (native, served):
+        native = fleet.ROOT / fleet.CORE / "dev-lifecycle/phase75-monitor.sh"
+        for entry in (native, served.parent / "phase75-monitor.sh"):
             with self.subTest(entry=entry):
                 tick = entry.read_text().split("  TYPED=$(", 1)[1].split("  cur_head=$(", 1)[0]
                 reads, verdicts = tick.split("  VERIFIED_APPS=$(", 1)
-                self.assertEqual(reads.count("gh pr view <PR> --json reviews,comments,statusCheckRollup"), 1)
-                self.assertEqual(reads.count("gh pr view <PR> --json comments"), 1)
-                self.assertNotIn("gh pr view <PR>", verdicts)
+                self.assertEqual(reads.count('gh pr view "$PR" --json reviews,comments,statusCheckRollup'), 1)
+                self.assertEqual(reads.count('gh pr view "$PR" --json comments'), 1)
+                self.assertNotIn('gh pr view "$PR"', verdicts)
                 self.assertIn("""{ printf '%s' "$PR_VIEW" """, verdicts)
                 self.assertIn("""&& printf '%s' "$PR_COMMENTS" """, verdicts)
                 self.assertIn("""nv_now=$( printf '%s' "$PR_COMMENTS" """, verdicts)
 
     def test_arrival_snapshot_requires_positive_app_identity(self):
-        skill = fleet.resolve(self.cache, "dev-lifecycle").read_text()
+        skill = (fleet.resolve(self.cache, "dev-lifecycle").parent / "phase75-monitor.sh").read_text()
         start = skill.index("  VERIFIED_APPS=$(")
         end = skill.index("  now=$( set -o pipefail", start)
-        snippet = skill[start:end].replace("<owner>/<repo>", "example/project").replace("<PR>", "7")
+        snippet = skill[start:end]
 
         def item(node, login):
             return {"id": node, "author": {"login": login}}
@@ -508,6 +508,7 @@ class FleetWorkflowTests(unittest.TestCase):
         view = {"comments": comments, "reviews": reviews, "statusCheckRollup": rollup}
         environment = {
             **os.environ,
+            "PR": "7",
             "TYPED": '["reviewer"]',
             "PR_VIEW": json.dumps(view),
             "PR_COMMENTS": json.dumps({"comments": comments}),
@@ -540,7 +541,7 @@ class FleetWorkflowTests(unittest.TestCase):
         self.assertEqual(rows[2:], [
             ["1 UNDERSTAND", auto, auto, auto], ["2 PLAN", gate, gate, auto],
             ["3 EXECUTE", auto, auto, auto], ["4 VALIDATE", auto, auto, auto],
-            ["5 COMMIT+DRAFT PR", gate, auto, auto], ["6 CI MONITOR", auto, auto, auto],
+            ["5 COMMIT+DRAFT PR", gate, auto, auto], ["6 CI MONITOR", "Auto‡", auto, auto],
             ["7 READY", gate, auto, auto], ["7.5 WAIT FOR BOT REVIEWS", "Auto†", "Auto†", "Auto†"],
             ["8 FINAL REVIEW", auto, gate, auto], ["9 MERGE-READY", gate, gate, gate],
         ])
@@ -556,7 +557,7 @@ class FleetWorkflowTests(unittest.TestCase):
         issue = fleet.resolve(self.cache, "issue-creation").read_text()
         for skill in (dev, issue):
             self.assertIn("../_shared/context7-docs-discipline.md", skill)
-        self.assertIn("The rule (MANDATORY)", (shared / "context7-docs-discipline.md").read_text())
+        self.assertIn("## The rule", (shared / "context7-docs-discipline.md").read_text())
         self.assertIn("record the earlier attempts and return the decision to the maintainer",
                       (shared / "lifecycle-agent-dispatch.md").read_text())
         catalog = (shared / "dispatchable-skills.md").read_text()
@@ -573,7 +574,8 @@ class FleetWorkflowTests(unittest.TestCase):
         self.assertEqual((shared / "native-issue-index.py").read_bytes(), Path(index_helper.__file__).read_bytes())
         policy = (shared / "native-issue-links.md").read_text()
         self.assertIn("(../_shared/native-issue-links.md)", skill)
-        self.assertIn("Validated full parent issue URL in native mode", skill)
+        self.assertIn("Validated full parent issue URL", skill)
+        self.assertNotIn("tasklist mode", skill.lower())
         self.assertIn("database ID", policy)
         self.assertIn("replace_parent=true", policy)
         self.assertIn("After every intended child verifies", policy)
@@ -583,19 +585,16 @@ class FleetWorkflowTests(unittest.TestCase):
         self.assertIn(".epic_linkage.version_epics` is absent or true", lifecycle)
         feature = lifecycle.split("### Parent-epic linkage check", 1)[1].split("#### Version-epic linkage", 1)[0]
         self.assertIn("fleet_load_issue_config", feature)
-        self.assertIn("parent tasklist edit first", feature)
-        self.assertIn("REST only as the fallback", feature)
-        self.assertIn("native_rest", feature)
+        self.assertIn("native sub-issue procedure", feature)
+        self.assertNotIn("tasklist edit", feature)
         self.assertIn("nested new-issue intake independently binds its own target", feature)
-        self.assertNotIn("never a `- [ ] #N` tasklist", feature)
+        self.assertNotIn("RC_ISSUE_LINKAGE", feature)
         creation = skill.split("## Phase 7:", 1)[1].split("## Phase 8:", 1)[0]
         self.assertLess(creation.index("separate Phase 7 absorption decision"),
                         creation.index('--method POST "repos/$RC_TRUSTED_REPO/issues"'))
         self.assertIn('${ISSUE_CONFIG_OID:?use the revision recorded at intake}', creation)
-        native, tasklist = creation.split("**Tasklist mode only, Steps 3 and 4.**")
-        self.assertIn("Run Step 2 for each newly created issue", native)
-        self.assertNotIn("gh issue edit PARENT --body-file", native)
-        self.assertIn("gh issue edit PARENT --body-file", tasklist)
+        self.assertIn("Run Step 2 for each newly created issue", creation)
+        self.assertNotIn("gh issue edit PARENT --body-file", creation)
 
     def test_create_request_from_preview_files_through_rendered_shell(self):
         entry = fleet.resolve(self.cache, "issue-creation")

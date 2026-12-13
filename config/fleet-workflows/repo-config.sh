@@ -89,12 +89,12 @@ fleet_load_issue_config() {
   # The calling issue-creation skill reads this result in the same shell.
   # shellcheck disable=SC2034
   RC_ISSUE_LINKAGE=$(jq -er '
-    if (has("issue_creation") | not) then "tasklist"
+    # REST /sub_issues is the only linkage; "tasklist" is no longer accepted.
+    if (has("issue_creation") | not) then "native_rest"
     elif (.issue_creation | type) != "object" then error("invalid issue_creation")
-    elif (.issue_creation | has("sub_issue_linkage") | not) then "tasklist"
-    else .issue_creation.sub_issue_linkage |
-      if . == "tasklist" or . == "native_rest" then . else error("invalid sub_issue_linkage") end
-    end' <<<"$RC_TRUSTED_CFG") || { fleet_clear_config; return 1; }
+    elif (.issue_creation | has("sub_issue_linkage") | not) then "native_rest"
+    elif .issue_creation.sub_issue_linkage == "native_rest" then "native_rest"
+    else error("invalid sub_issue_linkage") end' <<<"$RC_TRUSTED_CFG") || { fleet_clear_config; return 1; }
 }
 
 # Execute the bundled disposition gate against a private snapshot of the same
