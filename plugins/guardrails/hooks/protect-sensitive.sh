@@ -175,10 +175,17 @@ canonical_path() {
 # symlinks) and a tool's that tidies the text first (before them).
 MARKER_AREA=""
 in_marker_area() {
-  local base c r=1
+  local base c pre r=1
   if [[ -z "$MARKER_AREA" ]]; then
     canonical_path "${HOME%/}/.claude/hook-bypass" || return 1
     MARKER_AREA="$CANON"
+  fi
+  # A glob is expanded by the shell at run time, so the text names nothing yet. Fail
+  # closed: the folder the glob starts from must not reach the marker folder.
+  if [[ "$1" == *[\*\?\[]* ]]; then
+    pre="${1%%[\*\?\[]*}"
+    if [[ "$pre" == */* ]]; then pre="${pre%/*}"; [[ -n "$pre" ]] || pre=/; else pre=.; fi
+    near_marker_area "$pre" && return 0
   fi
   shopt -s nocasematch
   # Backstop for a base the walker cannot know (pushd, for one): any component named
@@ -191,6 +198,25 @@ in_marker_area() {
     for c in "$ABS" "$(lexnorm "$ABS"; printf '%s' "$LEX")"; do
       canonical_path "$c" || continue
       [[ "$CANON" == "$MARKER_AREA" || "$CANON" == "$MARKER_AREA"/* ]] && { r=0; break; }
+    done
+  done
+  shopt -u nocasematch
+  return "$r"
+}
+
+# near_marker_area <path> [base...] — 0 when the path resolves to the marker folder, into it,
+# or to a folder that contains it (a link to such a folder, or a glob under it, reaches it).
+# Relative paths are tried against each base, the project root and the session's directory.
+near_marker_area() {
+  local p="$1" base c r=1
+  shift
+  in_marker_area "$p" && return 0
+  shopt -s nocasematch
+  for base in "$@" "${REPO_ROOT:-$PWD}" "$PWD"; do
+    abs_path "$p" "$base"
+    for c in "$ABS" "$(lexnorm "$ABS"; printf '%s' "$LEX")"; do
+      canonical_path "$c" || continue
+      [[ "$CANON" == / || "$MARKER_AREA" == "$CANON"/* ]] && { r=0; break 2; }
     done
   done
   shopt -u nocasematch
@@ -1905,6 +1931,16 @@ if [ -z "$FILE_PATH" ] && [ -n "$COMMAND" ]; then
     # `ln -s TARGET LINK` makes LINK dereference to TARGET, so a later write through
     # LINK reaches the protected file. Recorded as the walk passes it.
     if printf '%s' "$seg" | grep -qE '^[[:space:]]*ln\b[^;&|]*(-[a-zA-Z]*s|--symbolic)'; then
+      # A link to the marker folder, into it, or to a folder above it is a door to it
+      # that does not exist yet when this hook runs: refuse to make one.
+      lnops=$(printf '%s' "$seg" | grep -oE '^[[:space:]]*ln\b[^;&|]*' | tr ' ' '\n' | grep -vE '^-|^ln$|^$' | tr -d "\"'")
+      lnsrc=$(printf '%s\n' "$lnops" | sed -n 1p); lnk=$(printf '%s\n' "$lnops" | sed -n 2p)
+      lnd="${lnk%/*}"; [[ "$lnd" != "$lnk" ]] || lnd=.
+      [[ "$lnd" == /* ]] || lnd="${CWD%/}/$lnd"
+      if [[ -n "$lnsrc" ]] && near_marker_area "$lnsrc" "$lnd" "$CWD"; then
+        echo "BLOCKED: Bash command links to the bypass-marker folder ~/.claude/hook-bypass (or a folder above it): $lnsrc. Requires explicit user approval." >&2
+        exit 2
+      fi
       ALIASES=$(printf '%s\n%s' "$ALIASES" \
         "$(printf '%s' "$seg" | grep -oE '^[[:space:]]*ln\b[^;&|]*' | tr ' ' '\n' \
            | grep -vE '^-|^ln$|^$' | awk 'NR==1{t=$0} NR==2{
