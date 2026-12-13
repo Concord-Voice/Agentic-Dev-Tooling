@@ -91,7 +91,7 @@ The public window answers *"when does my fix **ship**?"* — a shipping-stream q
 
 > **Stored token ≠ displayed string.** The values above are the *stored* `release` token (a stable comparator). What the public reader actually sees is the token passed through the **Public release-window display** normalization in [`markers-and-templates.md`](markers-and-templates.md) — the entry's `display` string, never the raw token (a pre-release token can read like an overdue patch when the project ships rolling updates). Store the token; display the normalized window.
 
-For a **shipped** fix (Phase 6 `fixed_in`), prefer a concrete release tag (for example `vX.Y.Z`, or the prefix in `.feedback_triage.release_tag_prefix`) merged at/after the tracker issue closed; else `a recent release`. Do NOT fall back to the milestone version — it is the complete-by deadline, not the version the fix shipped in. (If your project maps release codenames to versions, that table lives in your own `CLAUDE.md` — but public copy uses the **version**, never the codename.)
+For a **shipped** fix (Phase 6 `fixed_in`), use the concrete release tag (for example `vX.Y.Z`, or the prefix in `.feedback_triage.release_tag_prefix`) that contains the fix commit. If no shipped tag contains it yet, the fix has not shipped: keep the public issue `in-progress` and do not take the fixed transition. Do NOT fall back to the milestone version — it is the complete-by deadline, not the version the fix shipped in. (If your project maps release codenames to versions, that table lives in your own `CLAUDE.md` — but public copy uses the **version**, never the codename.)
 
 ## Catalog note
 

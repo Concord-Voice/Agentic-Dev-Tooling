@@ -35,7 +35,7 @@ last_synced: 2026-06-20
 | Field | Meaning | Example |
 |---|---|---|
 | `schema` | marker version, for future migration | `1` |
-| `reports` | total user reports folded into this survivor (Σ of members) | `3` |
+| `reports` | total user reports folded into this survivor (distinct reporter tokens across the survivor and every consolidated member) | `3` |
 | `consolidated` | comma-list of dupe issue numbers closed into this one | `18,27` |
 | `alpha` | (key name is a data contract on already-posted comments; it keeps this name) tracker issue as `repo#N` (`.feedback_triage.disclosure: repo`) or opaque `internal#N` (`internal`, the default); never an `owner/` slug (legacy `owner/repo#N` / `#N` are still read); empty until Phase 4 | `internal#1234` |
 | `state` | `untriaged \| tracked \| in-progress \| fixed \| declined` | `tracked` |

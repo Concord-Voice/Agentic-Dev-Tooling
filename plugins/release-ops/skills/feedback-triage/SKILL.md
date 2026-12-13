@@ -173,14 +173,20 @@ gh issue list -R "$PUBLIC" --state open  --limit 200 \
   --json number,title,body,labels,createdAt,updatedAt,comments,reactionGroups,author > "$scratch/open.json"
 gh issue list -R "$PUBLIC" --state closed --limit 300 --search "closed:>=$(date -u -v-30d +%Y-%m-%d 2>/dev/null || date -u -d '30 days ago' +%Y-%m-%d)" \
   --json number,title,body,labels,closedAt > "$scratch/closed.json"
+# gh issue list stops silently at --limit. A full page means the window may be truncated.
+for f in open:200 closed:300; do
+  [ "$(jq length "$scratch/${f%%:*}.json")" -ge "${f##*:}" ] && echo "TRUNCATED ${f%%:*}"
+done
 ```
+
+If any `TRUNCATED` line prints, add a `digest: catalog truncated (<window>)` item and **skip the Phase 6.5 Known Issues rewrite** this run: a list built from a partial catalog would drop live entries. Consolidation still runs on what was fetched (an uncatalogued dupe is simply caught on a later run).
 
 For each open issue derive its **state record** (see [`references/idempotency.md`](references/idempotency.md) for the full re-derivation rules):
 
 - **kind** — `bug` (`[Bug Report]` / `type: bug`) or `feature` (`[Feature Request]` / `type: feature`).
 - **reporter_id** — the dedup/uniqueness key; parsed from the `report \`<token>\`` line — now the per-user HMAC correlation token (stable per user; no longer a raw UUID).
 - **managed marker** — parse the routine's status comment if present (`reports`, `consolidated`, `alpha`, `state`, `release`, `fixed_in`, `last_synced`). Absent ⇒ `state: untriaged`.
-- **human-touched?** — any non-routine maintainer comment, or a `wontfix`/`duplicate`/`invalid`/`question` label. Human-touched issues are **reported in the catalog but excluded from auto-consolidation and auto-close** — a human already exercised judgment.
+- **human-touched?** — any non-routine maintainer comment, or a `wontfix`/`duplicate`/`invalid`/`question` label. Exception: a `duplicate` label on an issue that also carries the routine's own consolidation sentinel comment (authored by `$ME`, see `references/markers-and-templates.md`) is the routine's partial Phase 3 work, not a human decision, so the close guard can still finish it. Human-touched issues are **reported in the catalog but excluded from auto-consolidation and auto-close** — a human already exercised judgment.
 - **Routine artifacts excluded.** The routine's own pinned **Known Issues** issue (its body starts with the `<!-- $SP:known-issues v1 -->` sentinel, where `$SP` is the Phase 0 sentinel prefix) is NOT user feedback — skip it entirely in catalog / cluster / consolidate. See [`references/known-issues.md`](references/known-issues.md).
 
 Emit the catalog table: `# | kind | age | reporter | status | reports | alpha | flags`.
@@ -217,7 +223,7 @@ jq -ces --slurpfile catalog "$scratch/eligible-ids-and-kinds.json" \
   > "$scratch/validated.json" 2>/dev/null
 ```
 
-Derive each survivor from the trusted catalog's oldest creation timestamp. Use the lowest issue number if timestamps tie. Build the **consolidation plan**: per high-confidence cluster, survivor = oldest; dupes = the rest; `merged_reports = Σ (each member's existing marker reports, default 1)`. Clusters above `MAX_CLUSTER_SIZE`, or below `high` confidence, become digest review items — not auto-actions.
+Derive each survivor from the trusted catalog's oldest creation timestamp. Use the lowest issue number if timestamps tie. Build the **consolidation plan**: per high-confidence cluster, survivor = oldest; dupes = the rest; `merged_reports` = the number of **distinct reporter tokens** across the survivor, its existing `consolidated` list, the new dupes, and each new dupe's own `consolidated` list, expanded transitively (read each member's body; a member with no token counts as one reporter). Every expanded member is also appended to the survivor's `consolidated` list, so a former survivor's folded-in reports carry over. One person filing the same bug twice counts once, and a dupe already folded in on an earlier run cannot be counted again. Clusters above `MAX_CLUSTER_SIZE`, or below `high` confidence, become digest review items — not auto-actions.
 
 ---
 
@@ -226,7 +232,7 @@ Derive each survivor from the trusted catalog's oldest creation timestamp. Use t
 Per eligible cluster (auto applies; dry-run prints; gated → digest). Order: update survivor first, then close dupes, so a mid-run crash leaves the survivor already counted. Full templates in [`references/markers-and-templates.md`](references/markers-and-templates.md).
 
 **On the survivor:**
-1. Upsert the **managed status comment**: set `reports = merged_reports`, append dupes to `consolidated`, refresh the visible "👥 Reported by N users" line. Locate-by-sentinel, then PATCH that comment by its integer id (see `references/markers-and-templates.md` § Locate + parse) — never a second comment, and never `gh issue comment --edit-last` (it has no sentinel awareness and would clobber a later consolidation/fixed comment).
+1. Upsert the **managed status comment**: set `reports = merged_reports`, append the dupes and their transitively expanded `consolidated` members to `consolidated`, refresh the visible "👥 Reported by N users" line. Locate-by-sentinel, then PATCH that comment by its integer id (see `references/markers-and-templates.md` § Locate + parse) — never a second comment, and never `gh issue comment --edit-last` (it has no sentinel awareness and would clobber a later consolidation/fixed comment).
 2. Ensure exactly **one bot 👍** on the issue (`gh api .../reactions` is idempotent per account — adding again is a safe no-op; check first to avoid noise).
 
 **On each dupe (skip if already closed with the consolidation sentinel):**
@@ -431,13 +437,13 @@ When reading the tracker's state, if `TRACKED_REPO#TRACKED_NUM` is a parent / `t
 
 | Tracker state | Public action | Marker → |
 |---|---|---|
-| Closed + completed (merged fix PR / a shipped release build containing the fix) | Comment `✅ Fixed in <version> (shipped <date>) — thanks for reporting!` and **close** the public issue. | `state: fixed`, `fixed_in: <version>` |
+| Closed + completed, and a shipped release build contains the fix (a merged-but-unreleased fix stays in row 2) | Comment `✅ Fixed in <version> (shipped <date>) — thanks for reporting!` and **close** the public issue. | `state: fixed`, `fixed_in: <version>` |
 | In progress / open fix PR | Update note: `🔧 Fix in progress, targeting <version>.` | `state: in-progress` |
 | Still open, untouched | No public post (avoid noise). | unchanged |
 | Closed as **not planned** / wontfix | Comment `We've decided not to pursue this for now — rationale: <tracker reason>.` and close. | `state: declined` |
 
 Version derivation is case-aware (the milestone — a complete-by deadline — is never the target in either case):
-- **Shipped fix** (`fixed_in`, row 1): prefer a concrete release tag (`vX.Y.Z`, or the prefix in `.feedback_triage.release_tag_prefix`) that includes the fix; else `a recent release`.
+- **Shipped fix** (`fixed_in`, row 1): the concrete release tag (`vX.Y.Z`, or the prefix in `.feedback_triage.release_tag_prefix`) that includes the fix. No such tag ⇒ not shipped ⇒ row 2.
 - **In-progress target** (`targeting <version>`, row 2): the fix hasn't shipped, so derive the target from the tracker issue's `release:` **shipping stream** via the release-window normalization in [`references/markers-and-templates.md`](references/markers-and-templates.md) (e.g. `release: beta` → "an upcoming Beta update") — NOT a desktop tag (none exists yet) and NOT `a recent release` (past-looking).
 
 Respect the combined closure cap.
