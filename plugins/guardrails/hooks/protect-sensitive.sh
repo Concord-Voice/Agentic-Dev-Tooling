@@ -190,20 +190,32 @@ PROTECTED_PATTERNS=$( { [[ -f "$RC_FILE" ]] && jq -r '.hooks.protected_patterns[
 # on every Bash call. A marker can only widen what is allowed, so it does not matter here.
 # File tools: the settings' Edit(~/.claude/hook-bypass/**) deny rule is the guard for the
 # marker folder. This backstop catches what a literal rule can miss: another letter case on a
-# case-insensitive disk, "..", or a symlink. Any path component named hook-bypass, in the path
-# as written, in its deepest existing folder resolved, or in a last-component link, is refused.
-# It runs before the no-patterns exit. Shell commands are not parsed for markers; the sandbox's
-# denyWrite covers them once the sandbox is enabled.
+# case-insensitive disk, "..", or symlinks. The last component's link chain is followed to its
+# end, and every hop's deepest existing folder is resolved; a path component named hook-bypass
+# anywhere along the way is refused. A dangling link on the way (which the walk cannot resolve)
+# or a chain past 40 hops is refused outright. It runs before the no-patterns exit. Shell
+# commands are not parsed for markers; the sandbox's denyWrite covers them once it is enabled.
+mk_block() {
+  echo "BLOCKED: Editing the bypass-marker folder ~/.claude/hook-bypass ($1): $FILE_PATH. Write markers yourself, in your own terminal." >&2
+  exit 2
+}
 if [[ -n "$FILE_PATH" ]]; then
-  mk_abs="$FILE_PATH"; [[ "$mk_abs" == /* ]] || mk_abs="${REPO_ROOT:-$PWD}/$mk_abs"
-  mk_d="${mk_abs%/*}"
-  while [[ -n "$mk_d" && ! -d "$mk_d" ]]; do mk_d="${mk_d%/*}"; done
-  mk_seen="$mk_abs"$'\n'"$(cd -P -- "${mk_d:-/}" 2>/dev/null && /bin/pwd -P)"
-  [[ -L "$mk_abs" ]] && mk_seen+=$'\n'"$(readlink -- "$mk_abs")"
-  if printf '%s\n' "$mk_seen" | tr '[:upper:]' '[:lower:]' | grep -qE '(^|/)hook-bypass(/|$)'; then
-    echo "BLOCKED: Editing the bypass-marker folder ~/.claude/hook-bypass: $FILE_PATH. Write markers yourself, in your own terminal." >&2
-    exit 2
-  fi
+  mk_p="$FILE_PATH"; [[ "$mk_p" == /* ]] || mk_p="${REPO_ROOT:-$PWD}/$mk_p"
+  mk_seen=""; mk_hops=0
+  while :; do
+    mk_d="${mk_p%/*}"
+    while [[ -n "$mk_d" && ! -d "$mk_d" ]]; do
+      [[ -L "$mk_d" ]] && mk_block "dangling link on the path"
+      mk_d="${mk_d%/*}"
+    done
+    mk_seen+="$mk_p"$'\n'"$(cd -P -- "${mk_d:-/}" 2>/dev/null && /bin/pwd -P)"$'\n'
+    [[ -L "$mk_p" ]] || break
+    mk_hops=$((mk_hops + 1)); (( mk_hops <= 40 )) || mk_block "link chain too long"
+    mk_t=$(readlink -- "$mk_p") || mk_block "unreadable link"
+    [[ "$mk_t" == /* ]] || mk_t="${mk_p%/*}/$mk_t"
+    mk_p="$mk_t"
+  done
+  printf '%s' "$mk_seen" | tr '[:upper:]' '[:lower:]' | grep -qE '(^|/)hook-bypass(/|$)' && mk_block "or a path into it"
 fi
 [[ -n "$PROTECTED_PATTERNS" ]] || exit 0
 

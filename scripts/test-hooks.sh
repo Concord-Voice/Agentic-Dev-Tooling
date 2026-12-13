@@ -293,15 +293,24 @@ JSON
   #     configured patterns: letter case, "..", a symlinked folder, a last-component link.
   printf '{}' > .claude/repo-config.json
   mkdir -p "$HT/.claude/x" "$HT/.claude/hook-bypass/k" || exit 99
-  LNK=$(mktemp -d) && ln -s "$HT/.claude/hook-bypass" "$LNK/l" && ln -s "$HT/.claude/hook-bypass/k/t.txt" "$LNK/f" || exit 99
-  for w in "$MARKER" "$HT/.Claude/Hook-Bypass/k/b.txt" "$HT/.claude/x/../hook-bypass/k/b.txt" "$LNK/l/k/b.txt" "$LNK/f"; do
+  # Also a chain of links (f2 -> f3 -> a marker), a link whose target folder is itself reached
+  # through a link (f4 -> l/k/t.txt), and a dangling link as a folder on the path (dl/b.txt).
+  LNK=$(mktemp -d) && : > "$HT/.claude/hook-bypass/k/t.txt" && ln -s "$HT/.claude/hook-bypass" "$LNK/l" \
+    && ln -s "$HT/.claude/hook-bypass/k/t.txt" "$LNK/f" && ln -s f3 "$LNK/f2" && ln -s f "$LNK/f3" \
+    && ln -s l/k/t.txt "$LNK/f4" && ln -s "$HT/.claude/hook-bypass/k/new" "$LNK/dl" || exit 99
+  for w in "$MARKER" "$HT/.Claude/Hook-Bypass/k/b.txt" "$HT/.claude/x/../hook-bypass/k/b.txt" "$LNK/l/k/b.txt" "$LNK/f" \
+           "$LNK/f2" "$LNK/f4" "$LNK/dl/b.txt"; do
     for tool in Write Edit; do
       rc=0; jq -cn --arg t "$tool" --arg p "$w" '{tool_name:$t,tool_input:{file_path:$p}}' \
         | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
-      [[ "$rc" == 2 ]] || { rm -f "$LNK/l" "$LNK/f"; rmdir "$LNK"; exit 47; }
+      [[ "$rc" == 2 ]] || { rm -f "$LNK"/*; rmdir "$LNK"; exit 47; }
     done
   done
-  rm -f "$LNK/l" "$LNK/f"; rmdir "$LNK"
+  # An ordinary link chain elsewhere stays writable.
+  : > "$LNK/plain.txt" && ln -s plain.txt "$LNK/p1" && ln -s p1 "$LNK/p2" || exit 99
+  rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$LNK/p2")" >/dev/null 2>&1 || rc=$?
+  rm -f "$LNK"/*; rmdir "$LNK"
+  [[ "$rc" == 0 ]] || exit 47
   # (j) Ordinary commands pass, with patterns configured and with none (the early exit). The
   #     hook does not parse Bash for marker writes: the shipped settings guard the marker
   #     folder (Edit deny rule, sandbox denyWrite), and scripts/test-install.sh checks them.
