@@ -233,6 +233,16 @@ near_marker_area() {
   return "$r"
 }
 
+# opaque_subst <word> — 0 when the word starts with a command substitution, whose output
+# the hook cannot know. `$(mktemp ...)` is the routine exception; a template naming
+# hook-bypass is still caught by the marker checks.
+opaque_subst() {
+  [[ "$1" == '$('* || "$1" == '`'* ]] || return 1
+  # The tokenizer may already have taken the closing ")" off a redirect target.
+  [[ "$1" =~ ^\$\(mktemp([[:space:]][^\;\&\|\$\`\(\)]*)?\)?$ ]] && return 1
+  return 0
+}
+
 # `protect-sensitive.sh --marker-path [project-dir]` prints the marker path for the current
 # branch. Pass the directory Claude Code was opened in when it is not the checkout root.
 if [[ "${1:-}" == --marker-path ]]; then
@@ -284,18 +294,23 @@ COMMAND=$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/nul
 MARKER_MENTION=0
 _mm=$(printf '%s' "$COMMAND" | tr -d "'\"\\\\\$(){}\`" | tr '[:upper:]' '[:lower:]')
 [[ "$_mm" == *hook-bypass* ]] && MARKER_MENTION=1
-CLAUDE_MENTION=0
-[[ "$_mm" == *.claude* ]] && CLAUDE_MENTION=1
 # Naming the folder ONLY through quotes, backslashes or expansions (hook-by'p'ass,
 # $(echo hook-by)pass) is never routine, and the tokenizer below drops quoted spans
 # inside a word. Refuse it outright.
-shopt -s nocasematch
-if [[ "$MARKER_MENTION" == 1 && "$COMMAND" != *hook-bypass* ]]; then
-  shopt -u nocasematch
+# Counted, so a plain mention elsewhere in the command does not cover a hidden one.
+_mraw=$(printf '%s' "$COMMAND" | tr '[:upper:]' '[:lower:]' | grep -o 'hook-bypass' | wc -l)
+_mstrip=$(printf '%s' "$_mm" | grep -o 'hook-bypass' | wc -l)
+# Names assigned from a command substitution anywhere in the command (`f=$(...)`). The
+# assignment tracker records only values without spaces, so these are kept apart and
+# any target that uses one is refused.
+OPAQUE_VARS=""
+while IFS= read -r _a; do
+  [[ -n "$_a" ]] && opaque_subst "${_a#*=}" && OPAQUE_VARS+="${_a%%=*}"$'\n'
+done <<< "$(printf '%s' "$COMMAND" | grep -oE '(^|[^A-Za-z0-9_])[A-Za-z_][A-Za-z0-9_]*=(\$\(|`)[^)`]*\)?' | sed -E 's/^[^A-Za-z_]//')"
+if [[ "$_mstrip" -gt "$_mraw" ]]; then
   echo "BLOCKED: Bash command spells the bypass-marker folder ~/.claude/hook-bypass through quotes or expansions. Requires explicit user approval." >&2
   exit 2
 fi
-shopt -u nocasematch
 COMMAND=$(printf '%s' "$COMMAND" | awk '{
   # Only an ODD trailing run continues the line. A line ending `\\\\` is a literal
   # backslash followed by a real separator, and joining it regardless of parity hid
@@ -1796,10 +1811,15 @@ if [ -z "$FILE_PATH" ] && [ -n "$COMMAND" ]; then
         [[ "$t" == $'\002'* ]] && { t="${t#$'\002'}"; scratch=1; }
         # A target the shell still has to expand or unquote may take its text from
         # anywhere in the command: `$(printf %s ~/.claude/hook-by)pass`.
-        # One that STARTS with a substitution has no known start folder at all.
-        if [[ "$t" == *[\*\?\[\{\$\`\'\"\\]* && "$MARKER_MENTION" == 1 ]] \
-           || [[ "$t" == [\$\`]* && "$t" != \$[A-Za-z_]* && "$CLAUDE_MENTION" == 1 ]] \
-           || in_marker_area "$t" "$base"; then
+        # One that STARTS with a substitution has no known start folder at all, and its
+        # body can hide the path completely (printf escapes, base64): fail closed.
+        opq=1
+        while IFS= read -r ov; do
+          [[ -n "$ov" ]] || continue
+          [[ "$t" =~ \$\{?$ov([^A-Za-z0-9_]|$) ]] && { opq=0; break; }
+        done <<< "$OPAQUE_VARS"
+        if [[ "$t" == *[\*\?\[\{\$\`\'\"\\]* && "$MARKER_MENTION" == 1 ]] || [[ "$opq" == 0 ]] \
+           || opaque_subst "$t" || in_marker_area "$t" "$base"; then
           echo "BLOCKED: Bash command writes into the bypass-marker folder ~/.claude/hook-bypass: $t. Requires explicit user approval." >&2
           exit 2
         fi
@@ -1809,6 +1829,11 @@ if [ -z "$FILE_PATH" ] && [ -n "$COMMAND" ]; then
         # behind `&&`/`||`, where the tokenizer cannot know whether the branch ran.
         while IFS= read -r tv; do
           [ -z "$tv" ] && continue
+          # A variable set from a substitution earlier in the command: `f=$(...); > $f`.
+          if opaque_subst "$tv"; then
+            echo "BLOCKED: Bash command writes to a path only a command substitution decides: $tv. Requires explicit user approval." >&2
+            exit 2
+          fi
           case "$tv" in
               \$*) continue ;; *) ;;
             esac   # unresolved expansion: nothing to check
