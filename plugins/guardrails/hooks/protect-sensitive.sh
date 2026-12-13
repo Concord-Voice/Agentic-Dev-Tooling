@@ -133,8 +133,8 @@ RC_FILE="${REPO_ROOT:+$REPO_ROOT/}.claude/repo-config.json"; [ -f "$RC_FILE" ] |
 . "$(dirname "$0")/default-branch-config.sh" 2>/dev/null
 RC_DEFAULT=""
 declare -F rc_default_config >/dev/null && RC_DEFAULT=$(rc_default_config "$REPO_ROOT") || RC_DEFAULT=""
-PROTECTED_PATTERNS=$( { [ -f "$RC_FILE" ] && jq -r '.hooks.protected_patterns[]? // empty' "$RC_FILE"
-  [ -n "$RC_DEFAULT" ] && jq -r '.hooks.protected_patterns[]? // empty' <<<"$RC_DEFAULT"; } 2>/dev/null | awk 'NF && !seen[$0]++')
+PROTECTED_PATTERNS=$( { [[ -f "$RC_FILE" ]] && jq -r '.hooks.protected_patterns[]? // empty' "$RC_FILE"
+  [[ -n "$RC_DEFAULT" ]] && jq -r '.hooks.protected_patterns[]? // empty' <<<"$RC_DEFAULT"; } 2>/dev/null | awk 'NF && !seen[$0]++')
 # No patterns means nothing is protected, so skip the walk instead of paying for it
 # on every Bash call. A marker can only widen what is allowed, so it does not matter here.
 [[ -n "$PROTECTED_PATTERNS" ]] || exit 0
@@ -377,10 +377,10 @@ marker_allows() {
   # git error means no bypass. Any tracked file in the marker directory, matched without regard
   # to case (a case-insensitive filesystem opens Feature__x.txt as feature__x.txt), refuses
   # every bypass.
-  [ -n "$REPO_REAL" ] || return 1
-  [ "$(cd "$REPO_ROOT/.claude/state/hook-bypass" 2>/dev/null && pwd -P)" = "$REPO_REAL/.claude/state/hook-bypass" ] || return 1
+  [[ -n "$REPO_REAL" ]] || return 1
+  [[ "$(cd "$REPO_ROOT/.claude/state/hook-bypass" 2>/dev/null && pwd -P)" == "$REPO_REAL/.claude/state/hook-bypass" ]] || return 1
   rel=$(git -C "$REPO_ROOT" ls-files -- ':(icase).claude/state/hook-bypass/' 2>/dev/null) || return 1
-  [ -z "$rel" ] || return 1
+  [[ -z "$rel" ]] || return 1
   rel="$target"
   [ -n "$REPO_ROOT" ] && [[ "$target" = "$REPO_ROOT"/* ]] && rel="${target#"$REPO_ROOT"/}"
   while IFS= read -r ap || [ -n "$ap" ]; do
@@ -420,7 +420,7 @@ MATCHED_PATTERN=""
 matches_protected() {
   local subject="$1" pattern rc rooted
   MATCHED_PATTERN=""
-  [ -n "$PROTECTED_PATTERNS" ] || return 1
+  [[ -n "$PROTECTED_PATTERNS" ]] || return 1
   # Empty when the subject is already absolute, which is the flag the loop reads.
   case "$subject" in
       /*) rooted="" ;; *) rooted="/$subject" ;;
@@ -953,7 +953,7 @@ if [ -z "$FILE_PATH" ] && [ -n "$COMMAND" ]; then
     | grep -vE "^[[:space:]]*${GIT_GLOBAL}clean([[:space:]]+-[^[:space:]]*)*[[:space:]]+-[a-zA-Z]*n" \
     | grep -vE '^[[:space:]]*unzip[^;&|]*[[:space:]]-[a-zA-Z]*[ltvzpc]' \
     | grep -vE '^[[:space:]]*(tar|bsdtar|gtar)[^;&|]*([[:space:]]-[a-zA-Z]*O|[[:space:]]--to-stdout)' || true)
-  if [ -n "$PROTECTED_PATTERNS" ] \
+  if [[ -n "$PROTECTED_PATTERNS" ]] \
      && { printf '%s' "$OPAQUE" | grep -qE "^[[:space:]]*${GIT_GLOBAL}(apply|am)([[:space:]]|$)|^[[:space:]]*${GIT_GLOBAL}stash[[:space:]]+(apply|pop)([[:space:]]|$)|^[[:space:]]*patch([[:space:]]|$)|^[[:space:]]*${GIT_GLOBAL}clean([[:space:]]+-[^[:space:]]+)*[[:space:]]+(-[^[:space:]-]*f[^[:space:]]*|--force)([[:space:]]+-[^[:space:]]+)*[[:space:]]*\$" \
      || printf '%s' "$OPAQUE" | grep -qE "^[[:space:]]*(tar|bsdtar|gtar)([[:space:]]+-[^[:space:]]*)*[[:space:]]+(-[a-zA-Z]*x|--extract|--get)|^[[:space:]]*(tar|bsdtar|gtar)[[:space:]]+-?[a-zA-Z]*x[a-zA-Z]*([[:space:]]|\$)|^[[:space:]]*unzip([[:space:]]|\$)" \
      || printf '%s' "$OPAQUE" | grep -qE "^[[:space:]]*${GIT_GLOBAL}(restore|checkout)([[:space:]][^;&|]*)?(stash@\{|refs/stash([^/A-Za-z0-9_-]|\$))" \

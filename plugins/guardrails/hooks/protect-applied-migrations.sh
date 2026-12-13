@@ -50,14 +50,14 @@ fi
 # closed on the realpath below and block EVERY Edit, not just migrations.
 MIGRATIONS_DIRS=()
 for REL in "${CANDIDATE_RELS[@]}"; do
-    [ -d "$REPO_ROOT/${REL%/}" ] || continue
+    [[ -d "$REPO_ROOT/${REL%/}" ]] || continue
     DIR=$(realpath "$REPO_ROOT/${REL%/}") || {
         echo "BLOCKED: Failed to resolve the migrations directory. Failing closed." >&2
         exit 2
     }
     MIGRATIONS_DIRS+=("$DIR")
 done
-[ "${#MIGRATIONS_DIRS[@]}" -gt 0 ] || exit 0
+[[ "${#MIGRATIONS_DIRS[@]}" -gt 0 ]] || exit 0
 
 TAB=$'\t'
 

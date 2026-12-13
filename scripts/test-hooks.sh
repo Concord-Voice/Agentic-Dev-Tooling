@@ -204,6 +204,7 @@ GTMP="$(mktemp -d)"
   git init -q
   git checkout -q -b feature/test 2>/dev/null || git switch -q -c feature/test 2>/dev/null || true
   mkdir -p .claude/state/hook-bypass
+  MARKER=".claude/state/hook-bypass/feature__test.txt"
   cat > .claude/repo-config.json <<'JSON'
 { "hooks": { "protected_patterns": ["/auth/"] } }
 JSON
@@ -212,40 +213,40 @@ JSON
   [ "$rc" = "2" ] || exit 31
   # (b) With a valid marker entry (repo-relative path), the same file is ALLOWED,
   #     and the bypass log names the marker FILE (auditability — Alpha's test asserts this).
-  echo "services/auth/login.go" > ".claude/state/hook-bypass/feature__test.txt"
+  echo "services/auth/login.go" > "$MARKER"
   err="$(CLAUDE_PROJECT_DIR="$GTMP" "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/services/auth/login.go")" 2>&1 >/dev/null)"; rc=$?
   [ "$rc" = "0" ] || exit 32
   echo "$err" | grep -q "feature__test.txt" || exit 35
   # (c) A symlinked marker is IGNORED → file BLOCKED again.
-  rm ".claude/state/hook-bypass/feature__test.txt"
+  rm "$MARKER"
   echo "services/auth/login.go" > ".claude/state/hook-bypass/real.txt"
-  ln -s real.txt ".claude/state/hook-bypass/feature__test.txt"
+  ln -s real.txt "$MARKER"
   rc=0; CLAUDE_PROJECT_DIR="$GTMP" "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/services/auth/login.go")" >/dev/null 2>&1 || rc=$?
   [ "$rc" = "2" ] || exit 33
   # (d) A '..' traversal entry is rejected → file BLOCKED.
-  rm -f ".claude/state/hook-bypass/feature__test.txt"
-  echo "../../../etc/passwd" > ".claude/state/hook-bypass/feature__test.txt"
+  rm -f "$MARKER"
+  echo "../../../etc/passwd" > "$MARKER"
   rc=0; CLAUDE_PROJECT_DIR="$GTMP" "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/services/auth/login.go")" >/dev/null 2>&1 || rc=$?
   [ "$rc" = "2" ] || exit 34
   # (e) A tracked marker came from a commit (possibly a pull request's) and authorizes nothing.
-  echo "services/auth/login.go" > ".claude/state/hook-bypass/feature__test.txt"
-  git add -f ".claude/state/hook-bypass/feature__test.txt" || exit 99
+  echo "services/auth/login.go" > "$MARKER"
+  git add -f "$MARKER" || exit 99
   rc=0; CLAUDE_PROJECT_DIR="$GTMP" "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/services/auth/login.go")" >/dev/null 2>&1 || rc=$?
-  [ "$rc" = "2" ] || exit 36
+  [[ "$rc" = "2" ]] || exit 36
   # (f) A marker directory reached through a symlink is ignored: here it points at a tracked
   #     file that git will not report through the link.
-  git rm -q --cached ".claude/state/hook-bypass/feature__test.txt" || exit 99
+  git rm -q --cached "$MARKER" || exit 99
   mkdir -p decoy && echo "services/auth/login.go" > decoy/feature__test.txt && git add -f decoy || exit 99
   mv .claude/state/hook-bypass .claude/state/old && ln -s ../../decoy .claude/state/hook-bypass || exit 99
   rc=0; CLAUDE_PROJECT_DIR="$GTMP" "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/services/auth/login.go")" >/dev/null 2>&1 || rc=$?
-  [ "$rc" = "2" ] || exit 37
+  [[ "$rc" = "2" ]] || exit 37
   # (g) A tracked marker in another letter case is ignored. On a case-insensitive filesystem
   #     it opens as this branch's marker while an exact-case git query misses it.
   rm .claude/state/hook-bypass && mv .claude/state/old .claude/state/hook-bypass && git rm -q -r --cached decoy || exit 99
-  rm -f .claude/state/hook-bypass/feature__test.txt
+  rm -f "$MARKER"
   echo "services/auth/login.go" > .claude/state/hook-bypass/Feature__test.txt && git add -f .claude/state/hook-bypass/Feature__test.txt || exit 99
   rc=0; CLAUDE_PROJECT_DIR="$GTMP" "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/services/auth/login.go")" >/dev/null 2>&1 || rc=$?
-  [ "$rc" = "2" ] || exit 38
+  [[ "$rc" = "2" ]] || exit 38
 )
 mrc=$?; rm -rf "$GTMP"
 case "$mrc" in
