@@ -175,7 +175,9 @@ canonical_path() {
 # symlinks) and a tool's that tidies the text first (before them).
 MARKER_AREA=""
 in_marker_area() {
-  local base c pre r=1
+  # Quote removal, as the shell does it: hook-by'p'ass and hook-by\pass name the folder.
+  local subj="${1//[\'\"\\]/}" base c pre r=1
+  shift
   if [[ -z "$MARKER_AREA" ]]; then
     canonical_path "${HOME%/}/.claude/hook-bypass" || return 1
     MARKER_AREA="$CANON"
@@ -183,23 +185,24 @@ in_marker_area() {
   # A glob, brace, substitution or variable the walker could not resolve is expanded by the
   # shell at run time, so the text names nothing yet. Fail closed: the folder the expansion
   # starts from must not reach the marker folder, and the text must not name it.
-  abs_path "$1" .
+  abs_path "$subj" .
   if [[ "$ABS" == *[\*\?\[\{\$\`]* ]]; then
     shopt -s nocasematch
     [[ "$ABS" == *hook-bypass* ]] && { shopt -u nocasematch; return 0; }
     shopt -u nocasematch
     pre="${ABS%%[\*\?\[\{\$\`]*}"
     if [[ "$pre" == */* ]]; then pre="${pre%/*}"; [[ -n "$pre" ]] || pre=/; else pre=.; fi
-    near_marker_area "$pre" && return 0
+    near_marker_area "$pre" "$@" && return 0
   fi
   shopt -s nocasematch
   # Backstop for a base the walker cannot know (pushd, for one): any component named
   # hook-bypass, in any case, counts.
-  [[ "/$1/" == */hook-bypass/* ]] && r=0
+  [[ "/$subj/" == */hook-bypass/* ]] && r=0
   # A relative subject may be repo-relative or relative to the session's directory: try both.
-  for base in "${REPO_ROOT:-$PWD}" "$PWD"; do
+  for base in "$@" "${REPO_ROOT:-$PWD}" "$PWD"; do
     [[ "$r" == 0 ]] && break
-    abs_path "$1" "$base"
+    [[ -n "$base" ]] || continue
+    abs_path "$subj" "$base"
     for c in "$ABS" "$(lexnorm "$ABS"; printf '%s' "$LEX")"; do
       canonical_path "$c" || continue
       [[ "$CANON" == "$MARKER_AREA" || "$CANON" == "$MARKER_AREA"/* ]] && { r=0; break; }
@@ -215,9 +218,11 @@ in_marker_area() {
 near_marker_area() {
   local p="$1" base c r=1
   shift
-  in_marker_area "$p" && return 0
+  in_marker_area "$p" "$@" && return 0
+  p="${p//[\'\"\\]/}"
   shopt -s nocasematch
   for base in "$@" "${REPO_ROOT:-$PWD}" "$PWD"; do
+    [[ -n "$base" ]] || continue
     abs_path "$p" "$base"
     for c in "$ABS" "$(lexnorm "$ABS"; printf '%s' "$LEX")"; do
       canonical_path "$c" || continue
@@ -274,6 +279,23 @@ COMMAND=$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/nul
 # can merge two lines of a quoted string, which over-collects, whereas leaving the
 # split intact drops a real command on the floor. The awk form is used because BSD
 # and GNU sed disagree about multi-line handling far more than awk does.
+# 1 when the command names the marker folder once quotes, backslashes and expansion
+# characters are removed.
+MARKER_MENTION=0
+_mm=$(printf '%s' "$COMMAND" | tr -d "'\"\\\\\$(){}\`" | tr '[:upper:]' '[:lower:]')
+[[ "$_mm" == *hook-bypass* ]] && MARKER_MENTION=1
+CLAUDE_MENTION=0
+[[ "$_mm" == *.claude* ]] && CLAUDE_MENTION=1
+# Naming the folder ONLY through quotes, backslashes or expansions (hook-by'p'ass,
+# $(echo hook-by)pass) is never routine, and the tokenizer below drops quoted spans
+# inside a word. Refuse it outright.
+shopt -s nocasematch
+if [[ "$MARKER_MENTION" == 1 && "$COMMAND" != *hook-bypass* ]]; then
+  shopt -u nocasematch
+  echo "BLOCKED: Bash command spells the bypass-marker folder ~/.claude/hook-bypass through quotes or expansions. Requires explicit user approval." >&2
+  exit 2
+fi
+shopt -u nocasematch
 COMMAND=$(printf '%s' "$COMMAND" | awk '{
   # Only an ODD trailing run continues the line. A line ending `\\\\` is a literal
   # backslash followed by a real separator, and joining it regardless of parity hid
@@ -1772,7 +1794,12 @@ if [ -z "$FILE_PATH" ] && [ -n "$COMMAND" ]; then
         # drop what they cannot resolve; a scratch target (tagged \002) gets only this check.
         scratch=0
         [[ "$t" == $'\002'* ]] && { t="${t#$'\002'}"; scratch=1; }
-        if in_marker_area "$t"; then
+        # A target the shell still has to expand or unquote may take its text from
+        # anywhere in the command: `$(printf %s ~/.claude/hook-by)pass`.
+        # One that STARTS with a substitution has no known start folder at all.
+        if [[ "$t" == *[\*\?\[\{\$\`\'\"\\]* && "$MARKER_MENTION" == 1 ]] \
+           || [[ "$t" == [\$\`]* && "$t" != \$[A-Za-z_]* && "$CLAUDE_MENTION" == 1 ]] \
+           || in_marker_area "$t" "$base"; then
           echo "BLOCKED: Bash command writes into the bypass-marker folder ~/.claude/hook-bypass: $t. Requires explicit user approval." >&2
           exit 2
         fi
