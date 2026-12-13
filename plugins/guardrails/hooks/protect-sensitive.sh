@@ -308,22 +308,44 @@ _mstrip=$(printf '%s' "$_mm" | grep -o 'hook-bypass' | wc -l)
 # Names assigned from a command substitution anywhere in the command (`f=$(...)`). The
 # assignment tracker records only values without spaces, so these are kept apart and
 # any target that uses one is refused.
+# shell_word <text> — sets WORD: the text up to the end of its first shell word, as bash splits
+# it: quotes, $(...) nesting and backticks keep spaces and ;&| inside the word.
+shell_word() {
+  local t="$1" i=0 n=${#1} c q="" d=0 bt=0
+  WORD=""
+  while (( i < n )); do
+    c="${t:i:1}"
+    if [[ -n "$q" ]]; then
+      [[ "$c" == "$q" ]] && q=""
+      [[ "$q" == '"' && "$c" == '\' ]] && { WORD+="$c"; i=$((i + 1)); c="${t:i:1}"; }
+    elif [[ "$c" == '\' ]]; then WORD+="$c"; i=$((i + 1)); c="${t:i:1}"
+    elif [[ "$c" == "'" || "$c" == '"' ]]; then q="$c"
+    elif [[ "$c" == '`' ]]; then bt=$((1 - bt))
+    elif [[ "$c" == '(' && "${t:i-1:1}" == '$' ]]; then d=$((d + 1))
+    elif [[ "$c" == ')' && "$d" -gt 0 ]]; then d=$((d - 1))
+    elif [[ "$d" == 0 && "$bt" == 0 && "$c" =~ [[:space:]\;\&\|\<\>] ]]; then break
+    fi
+    WORD+="$c"; i=$((i + 1))
+  done
+}
+
+# Names assigned from a run-time expansion anywhere in the command: f=$(...), f="x $(...)",
+# f=${HOME}$(...), f=$'\x68'.... The assignment tracker below records only values without
+# spaces, so these are kept apart and any target that uses one is refused. A value that is
+# exactly a routine $(mktemp ...) (opaque_subst's exception) and a ${NAME} alone are plain.
 OPAQUE_VARS=""
-while IFS= read -r _a; do
-  [[ -n "$_a" ]] || continue
-  # The value may be quoted: f="$(...)" is the usual spelling.
-  _v="${_a#*=}"; _v="${_v#[\"\']}"
-  opaque_subst "$_v" && OPAQUE_VARS+="${_a%%=*}"$'\n'
-done <<< "$(printf '%s' "$COMMAND" | grep -oE '(^|[^A-Za-z0-9_])[A-Za-z_][A-Za-z0-9_]*=["'"'"']?(\$\(|`)[^)`]*\)?' | sed -E 's/^[^A-Za-z_]//')"
-# ...and any assignment whose value holds a run-time expansion past its start:
-# f=${HOME}$(...), f=pre$'\x68'.... A ${NAME} on its own is a plain variable.
-while IFS= read -r _a; do
-  _v="${_a#*=}"; _v="${_v#[\"\']}"
-  [[ "$_v" == '$(mktemp'* ]] && continue   # judged whole by the scan above
+_rest="$COMMAND"
+while [[ "$_rest" =~ (^|[^A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)= ]]; do
+  _name="${BASH_REMATCH[2]}"
+  _rest="${_rest#*"${BASH_REMATCH[0]}"}"
+  shell_word "$_rest"
+  _v="$WORD"
+  [[ "$_v" =~ ^\"(.*)\"$ ]] && _v="${BASH_REMATCH[1]}"
+  [[ "$_v" == '$(mktemp'* ]] && ! opaque_subst "$_v" && [[ "$_v" == *')' && "${_v%)}" != *')'* ]] && continue
   while [[ "$_v" =~ ^(.*)\$\{[A-Za-z_][A-Za-z0-9_]*\}(.*)$ ]]; do _v="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"; done
   [[ "$_v" == *'$('* || "$_v" == *'`'* || "$_v" == *"\$'"* || "$_v" == *'$"'* || "$_v" == *'${'* ]] \
-    && OPAQUE_VARS+="${_a%%=*}"$'\n'
-done <<< "$(printf '%s' "$COMMAND" | grep -oE '(^|[^A-Za-z0-9_])[A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|]*' | sed -E 's/^[^A-Za-z_]//')"
+    && OPAQUE_VARS+="$_name"$'\n'
+done
 if [[ "$_mstrip" -gt "$_mraw" ]]; then
   echo "BLOCKED: Bash command spells the bypass-marker folder ~/.claude/hook-bypass through quotes or expansions. Requires explicit user approval." >&2
   exit 2
