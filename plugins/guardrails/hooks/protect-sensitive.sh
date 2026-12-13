@@ -225,7 +225,12 @@ if [[ -n "$FILE_PATH" ]]; then
         mk_d="${mk_d%/*}"
       done
       mk_seen+="$mk_p"$'\n'"$(cd -P -- "${mk_d:-/}" 2>/dev/null && /bin/pwd -P)"$'\n'
-      [[ -L "$mk_p" ]] || break
+      if [[ ! -L "$mk_p" ]]; then
+        # A file with a second hard link may be a marker under another name: no path check
+        # sees where its other name lives, so writes to any hard-linked file are refused.
+        [[ -f "$mk_p" && -z "$(find "$mk_p" -maxdepth 0 -links 1 2>/dev/null)" ]] && mk_block "hard-linked file, which may be a marker"
+        break
+      fi
       mk_hops=$((mk_hops + 1)); (( mk_hops <= 40 )) || mk_block "link chain too long"
       mk_t=$(readlink -- "$mk_p") || mk_block "unreadable link"
       [[ "$mk_t" == /* ]] || mk_t="${mk_p%/*}/$mk_t"

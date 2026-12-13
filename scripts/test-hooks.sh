@@ -314,6 +314,10 @@ JSON
       [[ "$rc" == 2 ]] || { rm -f "$LNK"/*; rmdir "$LNK"; exit 47; }
     done
   done
+  # A hard link to a marker, made outside the folder, is another name for it.
+  ln "$HT/.claude/hook-bypass/k/t.txt" "$LNK/hl" || exit 99
+  rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$LNK/hl")" >/dev/null 2>&1 || rc=$?
+  [[ "$rc" == 2 ]] || { rm -f "$LNK"/*; rmdir "$LNK"; exit 47; }
   # An ordinary link chain elsewhere stays writable.
   : > "$LNK/plain.txt" && ln -s plain.txt "$LNK/p1" && ln -s p1 "$LNK/p2" || exit 99
   rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$LNK/p2")" >/dev/null 2>&1 || rc=$?
