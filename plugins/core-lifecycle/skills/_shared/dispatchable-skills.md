@@ -573,7 +573,7 @@ No skills dispatched — `gh pr ready` is a single command.
 
 **Example:** Every Phase 8 invocation. See [`enhanced-pr-review` SKILL.md](../enhanced-pr-review/SKILL.md) for the full reconciliation logic.
 
-**Non-deferrable findings (per enhanced-pr-review §2.5.0):** documentation findings the PR makes stale, and any finding in a file the PR modifies (the no-rot rule), are categorically non-deferrable — Fix-in-PR. The only escape for a disproportionately large preexisting fix is a lockstep companion PR with explicit developer approval (§2.5.6), never a follow-up issue.
+**No deferrals (per enhanced-pr-review §2.5):** every finding is Fixed in this PR, Rejected-with-reason, or fixed now in a companion PR with explicit developer approval (§2.5.2). Never a follow-up issue.
 
 **Mode interaction:** Always-dispatch at Phase 8. The triage table presentation is read-only; the "apply fixes" sub-checkpoint auto-applies non-conflict findings in all modes (Phase 8 is ungated under the consolidated matrix). Conflicts (findings needing a human judgment call) always surface for an explicit decision regardless of mode, and the Phase 9 merge gate is the universal floor.
 

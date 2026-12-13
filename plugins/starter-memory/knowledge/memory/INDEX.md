@@ -17,7 +17,7 @@ the linked file for the full fact. Project-specific memory stays in the originat
 
 ## Review & workflow discipline
 
-- [Review: discovery before execution](review-discovery-vs-execution.md) — present findings/defer table and WAIT for approval before applying any fixes
+- [Review: discovery before execution](review-discovery-vs-execution.md) — three dispositions (fixed, rejected with reason, companion PR now); in interactive mode WAIT for approval before applying fixes
 - [Review process lifecycle](review-process.md) — Draft PR → CI → Ready → bot reviews → Claude review → merge; verify bot findings technically
 - [Wait for all bot reviews](wait-for-bot-reviews.md) — after marking PR ready, enumerate expected bot reviewers and wait for all to arrive
 - [Branch protection is not soft](branch-protection-discipline.md) — never `--admin` past a legitimate blocking bot review

@@ -203,12 +203,15 @@ run_out "undecided reports as OPEN, distinguishable from MISSING" "BLOCKING (ope
 run "BLOCK: undecided still needs an evidence field" 1 \
     "$(doc "$(thread false 'NONE' "$BOT,$(human '<!-- cv-disposition: undecided -->')")" "$BOT_TOP,$RECON")"
 
-# --- Assertion 2: deferral integrity ----------------------------------------
-run "BLOCK: deferred with a non-numeric issue ref" 1 \
-    "$(doc "$(thread true 'x[bot]' "$BOT,$(human '<!-- cv-disposition: deferred evidence: later -->')")" "$BOT_TOP,$RECON")"
-
-run "ok: deferred with a well-formed issue ref" 0 \
+# --- Assertion 2: no deferrals; companion PRs must exist ---------------------
+run "BLOCK: deferred is never a disposition" 1 \
     "$(doc "$(thread true 'x[bot]' "$BOT,$(human '<!-- cv-disposition: deferred evidence: #1234 -->')")" "$BOT_TOP,$RECON")"
+
+run "BLOCK: companion with a non-numeric PR ref" 1 \
+    "$(doc "$(thread true 'x[bot]' "$BOT,$(human '<!-- cv-disposition: companion evidence: later -->')")" "$BOT_TOP,$RECON")"
+
+run "ok: companion with a well-formed PR ref" 0 \
+    "$(doc "$(thread true 'x[bot]' "$BOT,$(human '<!-- cv-disposition: companion evidence: #1234 -->')")" "$BOT_TOP,$RECON")"
 
 # --- Assertion 3: reconciliation post ---------------------------------------
 # The master-comment coverage clause. The observed shape: zero threads,
@@ -709,22 +712,21 @@ member_recon="$(doc "" "$(botsay gitar-bot 'summary'),$(member '<!-- cv-review-r
 run "BLOCK: read-only member reconciliation" 1 "$(jq '.fixturePermissions.teammate="read"' <<< "$member_recon")"
 run "ok: write member reconciliation" 0 "$(jq '.fixturePermissions.teammate="write"' <<< "$member_recon")"
 
-# --- Assertion 2 gets its first real coverage --------------------------------
-# Every other fixture sets CV_SKIP_EXISTENCE_CHECKS=1, so the `gh issue view`
-# probe — the thing advertised as "deferral integrity, fail-closed" — had ZERO
-# coverage. These three shim `gh` to exercise it for real.
-gh_shim() { # gh_shim <issue-view-behavior>
+# --- Assertion 2: the companion-PR probe, for real ---------------------------
+# Every other fixture sets CV_SKIP_EXISTENCE_CHECKS=1, so these shim `gh` to
+# exercise the `gh pr view` probe.
+gh_shim() { # gh_shim <pr-view-behavior>
     cat > "$TMP/gh" <<SHIM
 #!/bin/bash
 case "\$1 \$2" in
   "repo view")  echo "example-org/example-repo"; exit 0 ;;
-  "issue view") $1 ;;
+  "pr view") $1 ;;
   *) echo "unexpected: \$*" >&2; exit 1 ;;
 esac
 SHIM
     chmod +x "$TMP/gh"
 }
-run_shim() { # run_shim <name> <expected-exit> <fixture> <issue-view-behavior> [output-substring]
+run_shim() { # run_shim <name> <expected-exit> <fixture> <pr-view-behavior> [output-substring]
     local name="$1" want="$2" json="$3"
     gh_shim "$4"
     printf '%s' "$json" > "$TMP/f.json"
@@ -733,26 +735,29 @@ run_shim() { # run_shim <name> <expected-exit> <fixture> <issue-view-behavior> [
     else printf '  FAIL %-52s (want %d, got %d)\n' "$name" "$want" "$got"; printf '%s\n' "$out" | sed 's/^/         | /'; fail=$((fail+1)); fi
 }
 
-DEFER_DOC="$(doc "$(thread true 'x[bot]' "$BOT,$(human '<!-- cv-disposition: deferred evidence: #1234 -->')")" "$BOT_TOP,$RECON")"
+COMPANION_DOC="$(doc "$(thread true 'x[bot]' "$BOT,$(human '<!-- cv-disposition: companion evidence: #1234 -->')")" "$BOT_TOP,$RECON")"
 
-run_shim "Assertion 2: deferred issue EXISTS -> pass" 0 "$DEFER_DOC" \
-    'echo "https://github.com/example-org/example-repo/issues/1234"; exit 0'
+run_shim "Assertion 2: companion PR is open -> pass" 0 "$COMPANION_DOC" \
+    'echo "https://github.com/example-org/example-repo/pull/1234 OPEN"; exit 0'
 
-run_shim "Assertion 2: absent or inaccessible issue -> unknown" 2 "$DEFER_DOC" \
-    'echo "GraphQL: Could not resolve to an Issue" >&2; exit 1'
+run_shim "Assertion 2: companion PR is merged -> pass" 0 "$COMPANION_DOC" \
+    'echo "https://github.com/example-org/example-repo/pull/1234 MERGED"; exit 0'
 
-# A transport/auth failure is NOT a missing issue; conflating them asserts a
+run_shim "Assertion 2: companion PR closed unmerged -> block" 1 "$COMPANION_DOC" \
+    'echo "https://github.com/example-org/example-repo/pull/1234 CLOSED"; exit 0' \
+    "closed without merging"
+
+run_shim "Assertion 2: absent or inaccessible PR -> unknown" 2 "$COMPANION_DOC" \
+    'echo "GraphQL: Could not resolve to a PullRequest" >&2; exit 1'
+
+# A transport/auth failure is NOT a missing PR; conflating them asserts a
 # fact the probe never established.
-run_shim "Assertion 2: transport failure is exit 2, not a false BLOCK" 2 "$DEFER_DOC" \
+run_shim "Assertion 2: transport failure is exit 2, not a false BLOCK" 2 "$COMPANION_DOC" \
     'echo "error connecting to api.github.com" >&2; exit 1'
 
-# `gh issue view` succeeds on a PR number, so a deferral could name a PR.
-run_shim "Assertion 2: deferred ref is a PR, not an issue -> block" 1 "$DEFER_DOC" \
-    'echo "https://github.com/example-org/example-repo/pull/1234"; exit 0'
-
-run_shim "Assertion 2: unexpected URL preserves the diagnostic text" 1 "$DEFER_DOC" \
+run_shim "Assertion 2: unexpected result preserves the diagnostic text" 1 "$COMPANION_DOC" \
     'printf "%s\n" "unexpected   URL [fixture] 100%"' \
-    "resolved to an unexpected URL 'unexpected   URL [fixture] 100%'"
+    "resolved to an unexpected result 'unexpected   URL [fixture] 100%'"
 
 # --- Live-path fail-closed, second stage -------------------------------------
 # The earlier shim fails on the FIRST gh call, so only the repo-resolution guard
