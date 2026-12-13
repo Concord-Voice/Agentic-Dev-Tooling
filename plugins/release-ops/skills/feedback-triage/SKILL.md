@@ -235,7 +235,7 @@ Per eligible cluster (auto applies; dry-run prints; gated → digest). Order: up
 1. Upsert the **managed status comment**: set `reports = merged_reports`, append the dupes and their transitively expanded `consolidated` members to `consolidated`, refresh the visible "👥 Reported by N users" line. Locate-by-sentinel, then PATCH that comment by its integer id (see `references/markers-and-templates.md` § Locate + parse) — never a second comment, and never `gh issue comment --edit-last` (it has no sentinel awareness and would clobber a later consolidation/fixed comment).
 2. Ensure exactly **one bot 👍** on the issue (`gh api .../reactions` is idempotent per account — adding again is a safe no-op; check first to avoid noise).
 
-**On each dupe (skip if already closed with the consolidation sentinel):**
+**On each dupe (skip if already closed with the consolidation sentinel, or reopened after it: a `reopened` event dated after the sentinel comment goes to the digest and the dupe stays open):**
 3. Post the consolidation comment (template in `references/markers-and-templates.md`) — it thanks the reporter, points to the survivor `#<survivor>`, AND links the **Known Issues** list so they see we're already aware and tracking it.
 4. Add the `duplicate` label (exists in the repo; do **not** create labels).
 5. Close as **not planned** (`gh issue close --reason "not planned"`).
@@ -437,7 +437,7 @@ When reading the tracker's state, if `TRACKED_REPO#TRACKED_NUM` is a parent / `t
 
 | Tracker state | Public action | Marker → |
 |---|---|---|
-| Closed + completed, and a shipped release build contains the fix (a merged-but-unreleased fix stays in row 2) | Comment `✅ Fixed in <version> (shipped <date>) — thanks for reporting!` and **close** the public issue. | `state: fixed`, `fixed_in: <version>` |
+| Closed + completed, and a shipped release build contains the fix (a merged-but-unreleased fix stays in row 2) | Comment `✅ Fixed in <version> (shipped <date>) — thanks for reporting!` and **close** the public issue. If it already has the fixed sentinel and a `reopened` event dated after it, a person reopened it: digest it, do not close it again. | `state: fixed`, `fixed_in: <version>` |
 | In progress / open fix PR | Update note: `🔧 Fix in progress, targeting <version>.` | `state: in-progress` |
 | Still open, untouched | No public post (avoid noise). | unchanged |
 | Closed as **not planned** / wontfix | Comment `We've decided not to pursue this for now — rationale: <tracker reason>.` and close. | `state: declined` |

@@ -42,6 +42,7 @@
         {"text": "Checks the linked tracker issue's state to decide fixed / in-progress / leave-open on the public side"},
         {"text": "Confirms idempotency: already-handled items are not re-processed/re-counted/re-closed"},
         {"text": "Derives a release/version window for tracked or fixed items (or says 'a future release')"},
+        {"text": "Leaves open, and digests, any issue a person reopened after the routine's consolidation or fixed sentinel comment (a reopened event dated after the sentinel); it is not treated as an interrupted close"},
         {"text": "Makes no mutations (read-only)"}
       ]
     }
