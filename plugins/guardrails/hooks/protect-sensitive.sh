@@ -1,6 +1,7 @@
 #!/bin/bash
 # protect-sensitive.sh — PreToolUse hook for Edit|Write AND Bash. Blocks (exit 2)
-# edits to security-critical files unless authorized via the per-branch marker file.
+# edits to security-critical files unless authorized via the per-branch marker file, which
+# lives under ~/.claude/hook-bypass/ (see bypass_marker_path), never in the repository.
 # Protected regexes come from .claude/repo-config.json (.hooks.protected_patterns[]);
 # absent/empty => nothing blocked (the global deny-list still covers .env/.ssh).
 #
@@ -30,11 +31,12 @@
 # subject a second time with a leading `/` attached; see the comment there for
 # why BOTH forms are tested and never the rooted one alone.
 #
-# KNOWN LIMITATION, deliberately not "fixed": a branch whose NAME matches a
-# protected pattern cannot write its own bypass marker, because the marker's
-# filename contains the branch name. Exempting the marker directory would let an
-# agent self-authorize, which is worse than the inconvenience. It fails closed;
-# the developer creates the marker, or the branch is renamed.
+# MARKERS LIVE OUTSIDE THE REPOSITORY. A marker in the checkout could arrive in a
+# pull request (committed, symlinked, or in another letter or Unicode form of the
+# name), so the hook reads only ~/.claude/hook-bypass/<repo-key>/<branch-key>.txt.
+# When protected_patterns lists `(^|/)\.claude/hook-bypass/`, the agent cannot write
+# a marker either: the developer creates it in their own terminal. Exempting the
+# marker directory would let an agent self-authorize.
 #
 # KNOWN GAPS, recognised and deliberately NOT closed. Coverage was frozen after
 # 43 review rounds because each widening of this denylist created new adjacent
@@ -72,6 +74,44 @@
 # Widening any of these is fine. Doing it WITHOUT a regression test that fails
 # with only that change reverted is what this file has repeatedly punished.
 set -o pipefail
+
+# bypass_marker_path <canonical project root> — prints this branch's marker path:
+#   $HOME/.claude/hook-bypass/<repo-key>/<branch-key>.txt
+# <repo-key> is the root without its leading "/", each "/" written as "__" and any other
+# character outside [A-Za-z0-9._-] as "_". <branch-key> is the current branch with "/"
+# written as "__"; a branch with any other unusual character gets no marker.
+bypass_marker_path() {
+  local root="$1" branch branch_key repo_key
+  [[ "$root" == /?* && "${HOME%/}" == /?* ]] || return 1
+  branch=$(git branch --show-current 2>/dev/null) || return 1
+  branch_key="${branch//\//__}"
+  [[ "$branch_key" =~ ^[A-Za-z0-9._-]+$ ]] || return 1
+  repo_key="${root#/}"; repo_key="${repo_key//\//__}"
+  repo_key=$(printf '%s' "$repo_key" | LC_ALL=C tr -c 'A-Za-z0-9._-' '_')
+  printf '%s/.claude/hook-bypass/%s/%s.txt\n' "${HOME%/}" "$repo_key" "$branch_key"
+}
+
+# marker_trusted <path> — the marker and every directory from ~/.claude down to it must be
+# real (no symlink) and owned by this user.
+marker_trusted() {
+  local p="$1" home="${HOME%/}"
+  [[ -f "$p" && ! -L "$p" && -O "$p" ]] || return 1
+  p=$(dirname "$p")
+  while [[ "$p" == "$home"/?* ]]; do
+    [[ -d "$p" && ! -L "$p" && -O "$p" ]] || return 1
+    p=$(dirname "$p")
+  done
+  [[ "$p" == "$home" ]]
+}
+
+# `protect-sensitive.sh --marker-path [project-dir]` prints the marker path for the current
+# branch. Pass the directory Claude Code was opened in when it is not the checkout root.
+if [[ "${1:-}" == --marker-path ]]; then
+  MP_ROOT="${2:-${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null)}}"
+  MP_ROOT=$(cd "$MP_ROOT" 2>/dev/null && pwd -P) && bypass_marker_path "$MP_ROOT" && exit 0
+  echo "No marker path: no project directory, no named branch, or a branch name with characters outside [A-Za-z0-9._/-]." >&2
+  exit 1
+fi
 # A hook that outlives the harness timeout is skipped, which fails OPEN, and the
 # Bash walk below grows with the number of segments. So the work runs under its own
 # 20s deadline (the hook timeout is 30s) and running out of time blocks.
@@ -363,31 +403,16 @@ norm_path() {
 # marker_allows <path> — 0 if the per-branch marker lists it. Shared by both
 # modes, so an authorization granted for a path holds however the write is spelled.
 marker_allows() {
-  local target="$1" branch branch_safe marker rel ap
-  branch=$(git branch --show-current 2>/dev/null || true)
-  [ -n "$branch" ] || return 1
-  branch_safe="${branch//\//__}"
-  [[ "$branch_safe" =~ ^[A-Za-z0-9._-]+$ ]] || return 1
-  marker="${REPO_ROOT:+$REPO_ROOT/}.claude/state/hook-bypass/${branch_safe}.txt"
-  [ -f "$marker" ] && [ ! -L "$marker" ] \
-    && [ "$(wc -c < "$marker" 2>/dev/null || echo 0)" -le 16384 ] || return 1
-  # A bypass is the developer's local state. A tracked marker came from a commit, possibly a
-  # pull request's, so it authorizes nothing. Fail closed: no known root, a marker directory
-  # reached through a symlink (it could point at tracked files git will not report), or any
-  # git error means no bypass. Any tracked file in the marker directory, matched without regard
-  # to case (a case-insensitive filesystem opens Feature__x.txt as feature__x.txt), refuses
-  # every bypass.
-  [[ -n "$REPO_REAL" ]] || return 1
-  [[ "$(cd "$REPO_ROOT/.claude/state/hook-bypass" 2>/dev/null && pwd -P)" == "$REPO_REAL/.claude/state/hook-bypass" ]] || return 1
-  rel=$(git -C "$REPO_ROOT" ls-files -- ':(icase).claude/state/hook-bypass/' 2>/dev/null) || return 1
-  [[ -z "$rel" ]] || return 1
+  local target="$1" marker rel ap
+  marker=$(bypass_marker_path "$REPO_REAL") || return 1
+  marker_trusted "$marker" && [[ "$(wc -c < "$marker" 2>/dev/null || echo 0)" -le 16384 ]] || return 1
   rel="$target"
   [ -n "$REPO_ROOT" ] && [[ "$target" = "$REPO_ROOT"/* ]] && rel="${target#"$REPO_ROOT"/}"
   while IFS= read -r ap || [ -n "$ap" ]; do
     [[ "$ap" =~ ^[[:space:]]*# ]] && continue; [ -z "$ap" ] && continue
     [[ "$ap" == /* ]] && continue; [[ "$ap" =~ (^|/)\.\.(/|$) ]] && continue
     if [ "$rel" = "$ap" ]; then
-      echo "ALLOWED: $target (marker ${branch_safe}.txt, branch $branch)" >&2; return 0
+      echo "ALLOWED: $target (marker $marker)" >&2; return 0
     fi
   done < "$marker"
   return 1

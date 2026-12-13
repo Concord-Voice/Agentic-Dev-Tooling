@@ -198,67 +198,76 @@ JSON
 out="$(run protect-sensitive.sh "$TMP/src/whatever.go")"; [ "${out%%|*}" = "2" ] || fail "protect: invalid regex must fail closed (got $out)"
 echo "$out" | grep -q "invalid regex" || fail "protect: invalid-regex message missing"
 
-# ---- Marker-bypass engine (requires a git repo + branch) ----
-GTMP="$(mktemp -d)"
+# ---- Marker-bypass engine (requires a git repo + branch; markers live under $HOME) ----
+GTMP="$(mktemp -d)"; HT="$(mktemp -d)"
 ( cd "$GTMP" || exit 1
+  export HOME="$HT" CLAUDE_PROJECT_DIR="$GTMP"
+  ENTRY="services/auth/login.go"   # the protected file every marker case lists
   git init -q
   git checkout -q -b feature/test 2>/dev/null || git switch -q -c feature/test 2>/dev/null || true
-  mkdir -p .claude/state/hook-bypass
-  MARKER=".claude/state/hook-bypass/feature__test.txt"
+  mkdir -p .claude
   cat > .claude/repo-config.json <<'JSON'
 { "hooks": { "protected_patterns": ["/auth/"] } }
 JSON
+  psrc() { rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/$ENTRY")" >/dev/null 2>&1 || rc=$?; echo "$rc"; }
+  # The documented format: $HOME/.claude/hook-bypass/<canonical root, "/" as "__">/<branch, "/" as "__">.txt
+  real=$(pwd -P); key="${real#/}"; key="${key//\//__}"
+  MARKER=$("$HOOK_BASH" "$HOOKS/protect-sensitive.sh" --marker-path) || exit 42
+  [[ "$MARKER" == "$HT/.claude/hook-bypass/$key/feature__test.txt" ]] || exit 42
   # (a) Without a marker, a protected file is BLOCKED.
-  rc=0; CLAUDE_PROJECT_DIR="$GTMP" "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/services/auth/login.go")" >/dev/null 2>&1 || rc=$?
-  [ "$rc" = "2" ] || exit 31
-  # (b) With a valid marker entry (repo-relative path), the same file is ALLOWED,
-  #     and the bypass log names the marker FILE (auditability — Alpha's test asserts this).
-  echo "services/auth/login.go" > "$MARKER"
-  err="$(CLAUDE_PROJECT_DIR="$GTMP" "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/services/auth/login.go")" 2>&1 >/dev/null)"; rc=$?
-  [ "$rc" = "0" ] || exit 32
-  echo "$err" | grep -q "feature__test.txt" || exit 35
-  # (c) A symlinked marker is IGNORED → file BLOCKED again.
-  rm "$MARKER"
-  echo "services/auth/login.go" > ".claude/state/hook-bypass/real.txt"
-  ln -s real.txt "$MARKER"
-  rc=0; CLAUDE_PROJECT_DIR="$GTMP" "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/services/auth/login.go")" >/dev/null 2>&1 || rc=$?
-  [ "$rc" = "2" ] || exit 33
-  # (d) A '..' traversal entry is rejected → file BLOCKED.
-  rm -f "$MARKER"
-  echo "../../../etc/passwd" > "$MARKER"
-  rc=0; CLAUDE_PROJECT_DIR="$GTMP" "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/services/auth/login.go")" >/dev/null 2>&1 || rc=$?
-  [ "$rc" = "2" ] || exit 34
-  # (e) A tracked marker came from a commit (possibly a pull request's) and authorizes nothing.
-  echo "services/auth/login.go" > "$MARKER"
-  git add -f "$MARKER" || exit 99
-  rc=0; CLAUDE_PROJECT_DIR="$GTMP" "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/services/auth/login.go")" >/dev/null 2>&1 || rc=$?
-  [[ "$rc" = "2" ]] || exit 36
-  # (f) A marker directory reached through a symlink is ignored: here it points at a tracked
-  #     file that git will not report through the link.
-  git rm -q --cached "$MARKER" || exit 99
-  mkdir -p decoy && echo "services/auth/login.go" > decoy/feature__test.txt && git add -f decoy || exit 99
+  [[ "$(psrc)" == 2 ]] || exit 31
+  # (b) A home marker entry (repo-relative path) ALLOWS the file, and the log names the marker.
+  mkdir -p "$(dirname "$MARKER")" && echo "$ENTRY" > "$MARKER"
+  err="$("$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/$ENTRY")" 2>&1 >/dev/null)"; rc=$?
+  [[ "$rc" == 0 ]] || exit 32
+  [[ "$err" == *"$MARKER"* ]] || exit 35
+  # (c) A symlinked marker file is ignored.
+  mv "$MARKER" "$HT/real.txt" && ln -s "$HT/real.txt" "$MARKER"
+  [[ "$(psrc)" == 2 ]] || exit 33
+  # (d) A '..' traversal entry is rejected.
+  rm -f "$MARKER"; echo "../../../etc/passwd" > "$MARKER"
+  [[ "$(psrc)" == 2 ]] || exit 34
+  # (e) A symlink anywhere from ~/.claude down is refused: here the hook-bypass folder.
+  echo "$ENTRY" > "$MARKER"
+  mv "$HT/.claude/hook-bypass" "$HT/elsewhere" && ln -s "$HT/elsewhere" "$HT/.claude/hook-bypass"
+  [[ "$(psrc)" == 2 ]] || exit 36
+  rm "$HT/.claude/hook-bypass" && mv "$HT/elsewhere" "$HT/.claude/hook-bypass"
+  [[ "$(psrc)" == 0 ]] || exit 32
+  # (f) A marker for another repo-key, or for another branch, allows nothing.
+  mv "$MARKER" "$(dirname "$MARKER")/feature__other.txt"
+  [[ "$(psrc)" == 2 ]] || exit 37
+  mkdir -p "$HT/.claude/hook-bypass/other__repo" && echo "$ENTRY" > "$HT/.claude/hook-bypass/other__repo/feature__test.txt"
+  [[ "$(psrc)" == 2 ]] || exit 37
+  # (g) Markers inside the repository allow nothing, whether untracked, committed, reached
+  #     through a symlinked folder, or named in another letter case.
+  mkdir -p .claude/state/hook-bypass decoy
+  echo "$ENTRY" > .claude/state/hook-bypass/feature__test.txt
+  [[ "$(psrc)" == 2 ]] || exit 38
+  git add -f .claude/state/hook-bypass/feature__test.txt || exit 99
+  [[ "$(psrc)" == 2 ]] || exit 38
+  echo "$ENTRY" > .claude/state/hook-bypass/Feature__test.txt && git add -f .claude/state/hook-bypass/Feature__test.txt || exit 99
+  [[ "$(psrc)" == 2 ]] || exit 38
+  echo "$ENTRY" > decoy/feature__test.txt && git add -f decoy || exit 99
   mv .claude/state/hook-bypass .claude/state/old && ln -s ../../decoy .claude/state/hook-bypass || exit 99
-  rc=0; CLAUDE_PROJECT_DIR="$GTMP" "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/services/auth/login.go")" >/dev/null 2>&1 || rc=$?
-  [[ "$rc" = "2" ]] || exit 37
-  # (g) A tracked marker in another letter case is ignored. On a case-insensitive filesystem
-  #     it opens as this branch's marker while an exact-case git query misses it.
-  rm .claude/state/hook-bypass && mv .claude/state/old .claude/state/hook-bypass && git rm -q -r --cached decoy || exit 99
-  rm -f "$MARKER"
-  echo "services/auth/login.go" > .claude/state/hook-bypass/Feature__test.txt && git add -f .claude/state/hook-bypass/Feature__test.txt || exit 99
-  rc=0; CLAUDE_PROJECT_DIR="$GTMP" "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/services/auth/login.go")" >/dev/null 2>&1 || rc=$?
-  [[ "$rc" = "2" ]] || exit 38
+  [[ "$(psrc)" == 2 ]] || exit 38
+  # (h) The example config's tooling pattern stops an agent from writing a home marker.
+  jq '{hooks:{protected_patterns:.hooks.protected_patterns}}' "$HERE/../config/repo-config.example.json" > .claude/repo-config.json || exit 99
+  rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$MARKER")" >/dev/null 2>&1 || rc=$?
+  [[ "$rc" == 2 ]] || exit 43
 )
-mrc=$?; rm -rf "$GTMP"
+mrc=$?; rm -rf "$GTMP" "$HT"
 case "$mrc" in
   0) ;;
   31) fail "marker: protected file should be BLOCKED without a marker" ;;
-  32) fail "marker: valid marker entry should ALLOW the file" ;;
+  32) fail "marker: a valid home marker entry should ALLOW the file" ;;
   33) fail "marker: symlinked marker must be ignored (file BLOCKED)" ;;
   34) fail "marker: '..' traversal entry must be rejected (file BLOCKED)" ;;
-  35) fail "marker: ALLOWED bypass log must name the marker file (feature__test.txt), not just the branch" ;;
-  36) fail "marker: a tracked marker must be ignored (file BLOCKED)" ;;
-  37) fail "marker: a marker directory reached through a symlink must be ignored (file BLOCKED)" ;;
-  38) fail "marker: a tracked marker in another letter case must be ignored (file BLOCKED)" ;;
+  35) fail "marker: ALLOWED bypass log must name the marker path" ;;
+  36) fail "marker: a symlinked folder under ~/.claude must be refused (file BLOCKED)" ;;
+  37) fail "marker: a marker for another repo or branch must allow nothing (file BLOCKED)" ;;
+  38) fail "marker: a marker inside the repository must allow nothing (file BLOCKED)" ;;
+  43) fail "marker: the example tooling pattern must block writing a home marker" ;;
+  42) fail "marker: --marker-path must print \$HOME/.claude/hook-bypass/<repo-key>/<branch-key>.txt" ;;
   *) fail "marker: unexpected failure ($mrc)" ;;
 esac
 

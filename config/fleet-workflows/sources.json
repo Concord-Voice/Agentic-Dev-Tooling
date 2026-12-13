@@ -12,7 +12,7 @@
     "sha256": "ea2ab9aa17d0977815f226553cfb74dd9dda389aa4f895461dee795e900bcf32"
   },
   "dev-lifecycle/SKILL.md": {
-    "sha256": "7a7b220d45ff3540f7b899739380c0b8a22d6af10d59d110333323fb29067693",
+    "sha256": "abe7973870df9ed1fd7ed5015ef0f5f0198061f16021d2b7c47e98b0be570a6c",
     "edits": [
       [55, 72, "> source \"${FLEET_SKILLS:?}/_shared/repo-config.sh\" && fleet_load_config \"$RC_OID\" || { echo \"Unknown default-branch configuration\" >&2; return 1 2>/dev/null || exit 1; }"],
       [88, 88, "| Named-agent dispatch | Phases 1–4 and 8 | Use the [fleet lifecycle role table](../_shared/lifecycle-agent-dispatch.md) for native dispatch, model pins and escalation. |"],

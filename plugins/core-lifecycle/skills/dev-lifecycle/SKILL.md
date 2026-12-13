@@ -2154,7 +2154,7 @@ If manual: print the command and exit.
 
 ### Agent-side state-file cleanup (best-effort)
 
-After confirming the merge succeeded, the agent cleans up this branch's per-branch state files. The **mode-state file** (this skill's Phase 1.5 persistence) is always cleaned up — this skill owns it. The **hook-bypass marker file** is cleaned up **only when the repo provisions sensitive-path protection** — i.e. `rc_has '.hooks.protected_patterns'` is true; that marker is the bypass token a `protect-sensitive`-style hook honors, and repos without protected patterns never write one (so there is nothing to clean).
+After confirming the merge succeeded, the agent cleans up this branch's **mode-state file** (this skill's Phase 1.5 persistence) — this skill owns it. The **hook-bypass marker** is the developer's: it lives in `~/.claude/hook-bypass/`, which the protected patterns keep the agent from writing. When the repo provisions sensitive-path protection (`rc_has '.hooks.protected_patterns'`), print its path into the cleanup handoff below instead of removing it.
 
 ```bash
 BRANCH_SAFE="${BRANCH//\//__}"
@@ -2177,15 +2177,15 @@ fi
 # Mode-state file: always cleaned up (owned by this skill).
 MODE_STATE=".claude/state/dev-lifecycle-mode/${BRANCH_SAFE}.txt"
 
-# Hook-bypass marker: only relevant when the repo provisions protected patterns.
+# Hook-bypass marker: read its path for the handoff while still on this branch; never remove it.
+MARKER=""
 if rc_has '.hooks.protected_patterns'; then
-    MARKER=".claude/state/hook-bypass/${BRANCH_SAFE}.txt"
-    rm -f "$MARKER" 2>/dev/null || true   # best-effort; absent file is not an error
+    MARKER=$(bash .claude/hooks/protect-sensitive.sh --marker-path 2>/dev/null || true)
 fi
 rm -f "$MODE_STATE" 2>/dev/null || true   # best-effort; absent file is not an error
 ```
 
-If either file existed and was removed, log to chat: `Cleaned up mode state: $MODE_STATE` (and `Cleaned up hook-bypass marker: $MARKER` when applicable).
+If the mode-state file existed and was removed, log to chat: `Cleaned up mode state: $MODE_STATE`.
 
 ### Post-merge cleanup handoff (mandatory)
 
@@ -2204,15 +2204,15 @@ After the merge succeeds, **do NOT attempt local cleanup commands** in this sess
   # for this branch. If they persist (e.g., the agent's worktree was different),
   # clean them up manually:
   #   rm -f .claude/state/dev-lifecycle-mode/feature__$0-<topic>.txt
-  #   # (only if your repo provisions protected patterns:)
-  #   rm -f .claude/state/hook-bypass/feature__$0-<topic>.txt
+  #   # (only if your repo provisions protected patterns; $MARKER from above:)
+  #   rm -f "<marker-path>"
 
 Linked issue #$0 auto-closes only if the PR body contains "Closes #$0". Verify and, if still open, close manually:
   gh issue view $0 --json state --jq '.state'
   # If state is OPEN: gh issue close $0 --comment 'Closed by #<N>'
 ```
 
-Substitute the real repo path, `<default-branch>`, `<topic>`, `<worktree-name>`, and `<N>` values into the block before printing — never leave placeholder angle-brackets in the output the developer is meant to copy.
+Substitute the real repo path, `<default-branch>`, `<topic>`, `<worktree-name>`, `<marker-path>` (`$MARKER`; drop those two lines when it is empty), and `<N>` values into the block before printing — never leave placeholder angle-brackets in the output the developer is meant to copy.
 
 **The block uses `cd <primary-checkout>`, never `git checkout <default-branch>`.** The developer usually runs this block wherever their terminal already is, which is frequently the agent's worktree — and there the checkout fails outright. Naming the primary checkout also makes `git branch -D` safe, since that checkout is already on the default branch and so is never on the branch being deleted.
 
