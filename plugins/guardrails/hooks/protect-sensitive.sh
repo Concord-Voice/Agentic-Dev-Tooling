@@ -79,15 +79,14 @@ set -o pipefail
 #   $HOME/.claude/hook-bypass/<repo-key>/<branch-key>.txt
 # <repo-key> is the root without its leading "/", with "_" written as "_u", a space as "_w"
 # and "/" as "__". The encoding is one-to-one, so two roots never share a key; a root with any
-# other character gets no marker. <branch-key> is the current branch with "/" written as "__";
-# a branch containing "__" or any character outside [A-Za-z0-9._/-] gets no marker.
+# other character gets no marker. <branch-key> is the current branch encoded the same way
+# ("_" as "_u", then "/" as "__"); a branch with a character outside [A-Za-z0-9._/-] gets none.
 bypass_marker_path() {
   local root="$1" branch branch_key repo_key root_ok='^[A-Za-z0-9._ /-]+$'
   [[ "$root" == /?* && "${HOME%/}" == /?* ]] || return 1
   branch=$(git branch --show-current 2>/dev/null) || return 1
-  [[ "$branch" != *__* ]] || return 1
-  branch_key="${branch//\//__}"
-  [[ "$branch_key" =~ ^[A-Za-z0-9._-]+$ ]] || return 1
+  [[ "$branch" =~ ^[A-Za-z0-9._/-]+$ ]] || return 1
+  branch_key="${branch//_/_u}"; branch_key="${branch_key//\//__}"
   repo_key="${root#/}"
   [[ "$repo_key" =~ $root_ok ]] || return 1
   repo_key="${repo_key//_/_u}"; repo_key="${repo_key// /_w}"; repo_key="${repo_key//\//__}"
@@ -97,8 +96,17 @@ bypass_marker_path() {
 # marker_trusted <path> — the marker and every directory from ~/.claude down to it must be
 # real (no symlink) and owned by this user.
 marker_trusted() {
-  local p="$1" home="${HOME%/}"
+  local p="$1" home="${HOME%/}" d f exact=""
   [[ -f "$p" && ! -L "$p" && -O "$p" ]] || return 1
+  # On-disk names must be exactly the expected ones. A case-insensitive filesystem opens
+  # ~/.claude/Hook-Bypass (or a name that case-folds to it) as ~/.claude/hook-bypass, and the
+  # agent may have created that folder under a spelling the write guard did not recognise.
+  d=$(cd "${p%/*}" 2>/dev/null && /bin/pwd -P) || return 1
+  f=$(cd "$home" 2>/dev/null && /bin/pwd -P) || return 1
+  f="$f${p#"$home"}"
+  [[ "$d" == "${f%/*}" ]] || return 1
+  for f in "$d"/*; do [[ "${f##*/}" == "${p##*/}" ]] && exact=1; done
+  [[ -n "$exact" ]] || return 1
   p=$(dirname "$p")
   while [[ "$p" == "$home"/?* ]]; do
     [[ -d "$p" && ! -L "$p" && -O "$p" ]] || return 1
@@ -107,12 +115,57 @@ marker_trusted() {
   [[ "$p" == "$home" ]]
 }
 
+# canonical_path <path> — where a write would land: the deepest existing ancestor resolved
+# with /bin/pwd -P (on-disk names and case, symlinks followed), then the rest normalised
+# lexically. A relative path is taken from the project root.
+canonical_path() {
+  local p="$1" rest="" part parts out=() h="${HOME%/}"
+  # A Bash operand may still carry the shell's home spellings. The quoted '~' is the literal
+  # character the operand holds, matched on purpose.
+  # shellcheck disable=SC2088
+  case "$p" in
+    '~'|'~/'*) p="$h${p#\~}" ;;
+    '$HOME'|'$HOME/'*) p="$h${p#\$HOME}" ;;
+    '${HOME}'|'${HOME}/'*) p="$h${p#\$\{HOME\}}" ;;
+    *) ;;
+  esac
+  [[ "$p" == /* ]] || p="${REPO_ROOT:-$PWD}/$p"
+  while [[ ! -d "$p" ]]; do
+    rest="/${p##*/}$rest"; p="${p%/*}"
+    [[ -n "$p" ]] || { p=/; break; }
+  done
+  p=$(cd "$p" 2>/dev/null && /bin/pwd -P) || return 1
+  IFS=/ read -ra parts <<<"${p#/}$rest"
+  for part in "${parts[@]}"; do
+    case "$part" in
+      ''|.) ;;
+      ..) [[ "${#out[@]}" -gt 0 ]] && out=("${out[@]:0:${#out[@]}-1}") ;;
+      *) out+=("$part") ;;
+    esac
+  done
+  local IFS=/
+  printf '/%s\n' "${out[*]}"
+}
+
+# in_marker_area <path> — 0 when a write to the path would land in ~/.claude/hook-bypass,
+# compared without regard to case, whatever spelling, symlink or `..` reached it.
+MARKER_AREA=""
+in_marker_area() {
+  local c r=1
+  [[ -n "$MARKER_AREA" ]] || MARKER_AREA=$(canonical_path "${HOME%/}/.claude/hook-bypass") || return 1
+  c=$(canonical_path "$1") || return 1
+  shopt -s nocasematch
+  [[ "$c" == "$MARKER_AREA" || "$c" == "$MARKER_AREA"/* ]] && r=0
+  shopt -u nocasematch
+  return "$r"
+}
+
 # `protect-sensitive.sh --marker-path [project-dir]` prints the marker path for the current
 # branch. Pass the directory Claude Code was opened in when it is not the checkout root.
 if [[ "${1:-}" == --marker-path ]]; then
   MP_ROOT="${2:-${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null)}}"
   MP_ROOT=$(cd "$MP_ROOT" 2>/dev/null && pwd -P) && bypass_marker_path "$MP_ROOT" && exit 0
-  echo "No marker path: no project directory, a project path with characters outside [A-Za-z0-9._ /-], no named branch, or a branch name with \"__\" or characters outside [A-Za-z0-9._/-]." >&2
+  echo "No marker path: no project directory, a project path with characters outside [A-Za-z0-9._ /-], no named branch, or a branch name with characters outside [A-Za-z0-9._/-]." >&2
   exit 1
 fi
 # A hook that outlives the harness timeout is skipped, which fails OPEN, and the
@@ -450,6 +503,7 @@ MATCHED_PATTERN=""
 matches_protected() {
   local subject="$1" pattern rc rooted
   MATCHED_PATTERN=""
+  if in_marker_area "$subject"; then MATCHED_PATTERN="the bypass-marker folder ~/.claude/hook-bypass"; return 0; fi
   [[ -n "$PROTECTED_PATTERNS" ]] || return 1
   # Empty when the subject is already absolute, which is the flag the loop reads.
   case "$subject" in
@@ -1213,7 +1267,10 @@ if [ -z "$FILE_PATH" ] && [ -n "$COMMAND" ]; then
             # a `..` segment is not a scratch path: it is kept and normalised by
             # resolve_and_check, which decides on where it actually lands.
             if ($0 ~ /(^|\/)\.\.(\/|$)/) { print; next }
-            if ($0 ~ /^(\/dev\/|\/tmp\/|\/private\/tmp\/)/) next
+            # A scratch target skips the protected patterns, but not the marker-folder
+            # check: a link under /tmp can point into ~/.claude/hook-bypass. It is tagged
+            # with \002 and checked for that alone below.
+            if ($0 ~ /^(\/dev\/|\/tmp\/|\/private\/tmp\/)/) { print "\002" $0; next }
             print
           }'
       # Write VERBS are anchored to what LEAD left at the start of the segment.
@@ -1637,6 +1694,14 @@ if [ -z "$FILE_PATH" ] && [ -n "$COMMAND" ]; then
         t="${t%\"}"; t="${t#\"}"; t="${t%\'}"; t="${t#\'}"
         t="${t%\)}"; t="${t%\}}"
         [ -z "$t" ] && continue
+        if [[ "$t" == $'\002'* ]]; then
+          t="${t#$'\002'}"
+          if in_marker_area "$t"; then
+            echo "BLOCKED: Bash command writes into the bypass-marker folder ~/.claude/hook-bypass: $t. Requires explicit user approval." >&2
+            exit 2
+          fi
+          continue
+        fi
         # A literal assignment earlier in the command names the real path. EVERY value
         # it could hold is checked — the last unconditional one, plus any recorded
         # behind `&&`/`||`, where the tokenizer cannot know whether the branch ran.
