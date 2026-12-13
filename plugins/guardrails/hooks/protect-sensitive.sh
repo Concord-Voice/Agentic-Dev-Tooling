@@ -142,8 +142,9 @@ lexnorm() {
       *) out+=("$part") ;;
     esac
   done
-  local IFS=/
-  LEX="/${out[*]}"
+  LEX=""
+  for part in "${out[@]}"; do LEX+="/$part"; done
+  [[ -n "$LEX" ]] || LEX=/
 }
 
 # canonical_path <absolute path> — sets CANON: where the kernel would land. A symlink met while
