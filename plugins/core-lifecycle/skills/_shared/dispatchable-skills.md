@@ -347,7 +347,7 @@ Catalog entries tagged **`design-class`** build out a design or plan (architectu
 
 **Example:** A docs-only issue's execution went inline via `/superpowers:executing-plans` because Phase 1.5 selected `Inline` for that lift.
 
-**Mode interaction:** Always-dispatch at Phase 3 once a plan exists. All modes auto-progress through plan completion — Phase 3 is ungated in every mode under the consolidated matrix (the former `Hand-Held` per-task gate was retired on 2026-06-20). The Phase 1.5 Implementation Approach (default: Dynamic at nontrivial scope, Inline for trivial — see `/dev-lifecycle` § No model gate) determines which skill(s) fire and at what granularity.
+**Mode interaction:** Always-dispatch at Phase 3 once a plan exists. All modes auto-progress through plan completion — Phase 3 is ungated in every mode. The Phase 1.5 Implementation Approach (default: Dynamic at nontrivial scope, Inline for trivial — see `/dev-lifecycle` § No model gate) determines which skill(s) fire and at what granularity.
 
 ### `/reproduce-then-fix` (candidate, per-task — defect repair)
 
