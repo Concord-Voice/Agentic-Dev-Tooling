@@ -45,6 +45,7 @@
 #   4  HEAD MOVED: a push landed during the watch; re-arm the monitor for the new head
 case "${1:-}" in
   ''|*[!0-9]*|0*) echo "UNKNOWN: usage: phase75-monitor.sh <PR-number> (a positive integer), got '${1:-}'"; exit 2 ;;
+  *) ;;  # a positive integer
 esac
 PR="$1"
 
@@ -696,6 +697,7 @@ while :; do
                acked=$(printf '%s\n%s' "$acked" "$nm") ;;
       decline) echo "DECLINED (refused to review — not a verdict): $nm"
                declined_bots=$(printf '%s\n%s' "$declined_bots" "$nm") ;;
+      *) ;;  # the ack probe emits only ack and decline kinds
     esac
   done <<< "$nv_now"
   # A STATUS-surface decline belongs in the same set, so the timeout reports it identically.
