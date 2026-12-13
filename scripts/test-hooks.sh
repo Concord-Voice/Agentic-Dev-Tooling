@@ -289,6 +289,11 @@ JSON
   [[ "$(psrc)" == 2 ]] || exit 46
   mv "$HT/.claude/Hook-Bypass" "$HT/.claude/Hook-Bypass-tmp" && mv "$HT/.claude/Hook-Bypass-tmp" "$HT/.claude/hook-bypass" || exit 99
   [[ "$(psrc)" == 0 ]] || exit 46
+  # A hard link is a second name for the marker that no folder check sees: refused.
+  ln "$MARKER" "$HT/marker-alias" || exit 99
+  [[ "$(psrc)" == 2 ]] || { rm -f "$HT/marker-alias"; exit 46; }
+  rm -f "$HT/marker-alias"
+  [[ "$(psrc)" == 0 ]] || exit 46
   # (l) File tools are refused in the marker folder however the path spells it, even with no
   #     configured patterns: letter case, "..", a symlinked folder, a last-component link.
   printf '{}' > .claude/repo-config.json
@@ -298,8 +303,11 @@ JSON
   LNK=$(mktemp -d) && : > "$HT/.claude/hook-bypass/k/t.txt" && ln -s "$HT/.claude/hook-bypass" "$LNK/l" \
     && ln -s "$HT/.claude/hook-bypass/k/t.txt" "$LNK/f" && ln -s f3 "$LNK/f2" && ln -s f "$LNK/f3" \
     && ln -s l/k/t.txt "$LNK/f4" && ln -s "$HT/.claude/hook-bypass/k/new" "$LNK/dl" || exit 99
+  # And ".." read both ways: after a folder that does not exist (nonexist/../l), and after a link
+  # (a/../l, where the kernel climbs from a's target but a tidying tool drops "a/..").
+  ln -s "$HT/.claude/x" "$LNK/a" || exit 99
   for w in "$MARKER" "$HT/.Claude/Hook-Bypass/k/b.txt" "$HT/.claude/x/../hook-bypass/k/b.txt" "$LNK/l/k/b.txt" "$LNK/f" \
-           "$LNK/f2" "$LNK/f4" "$LNK/dl/b.txt"; do
+           "$LNK/f2" "$LNK/f4" "$LNK/dl/b.txt" "$LNK/nonexist/../l/k/b.txt" "$LNK/a/../l/k/b.txt"; do
     for tool in Write Edit; do
       rc=0; jq -cn --arg t "$tool" --arg p "$w" '{tool_name:$t,tool_input:{file_path:$p}}' \
         | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
@@ -340,7 +348,7 @@ case "$mrc" in
   37) fail "marker: a marker for another repo or branch must allow nothing (file BLOCKED)" ;;
   38) fail "marker: a marker inside the repository must allow nothing (file BLOCKED)" ;;
   44) fail "marker: repo and branch keys must be one-to-one" ;;
-  46) fail "marker: only exact on-disk folder and file names may authorize" ;;
+  46) fail "marker: only exact on-disk names, and a marker with no second hard link, may authorize" ;;
   45) fail "marker: ordinary Bash commands must pass, with and without configured patterns" ;;
   47) fail "marker: file tools must be refused in the marker folder in every spelling" ;;
   43) fail "marker: the example tooling pattern must block writing a home marker" ;;

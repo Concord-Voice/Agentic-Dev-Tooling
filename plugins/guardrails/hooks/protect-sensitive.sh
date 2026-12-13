@@ -98,6 +98,8 @@ bypass_marker_path() {
 marker_trusted() {
   local p="$1" home="${HOME%/}" d f exact=""
   [[ -f "$p" && ! -L "$p" && -O "$p" ]] || return 1
+  # A second hard link elsewhere is another name for the marker that no folder check sees.
+  [[ -n "$(find "$p" -maxdepth 0 -links 1 2>/dev/null)" ]] || return 1
   # On-disk names must be exactly the expected ones. A case-insensitive filesystem opens
   # ~/.claude/Hook-Bypass (or a name that case-folds to it) as ~/.claude/hook-bypass, and the
   # agent may have created that folder under a spelling the write guard did not recognise.
@@ -199,21 +201,36 @@ mk_block() {
   echo "BLOCKED: Editing the bypass-marker folder ~/.claude/hook-bypass ($1): $FILE_PATH. Write markers yourself, in your own terminal." >&2
   exit 2
 }
+# mk_lex <absolute path> -- the path with "." and ".." removed as text, the way a tool that
+# tidies a path before opening it reads it.
+mk_lex() {
+  local rest="${1#/}" out="" c
+  while [[ -n "$rest" ]]; do
+    c="${rest%%/*}"
+    if [[ "$rest" == */* ]]; then rest="${rest#*/}"; else rest=""; fi
+    case "$c" in "" | .) ;; ..) out="${out%/*}" ;; *) out+="/$c" ;; esac
+  done
+  printf '%s' "${out:-/}"
+}
 if [[ -n "$FILE_PATH" ]]; then
-  mk_p="$FILE_PATH"; [[ "$mk_p" == /* ]] || mk_p="${REPO_ROOT:-$PWD}/$mk_p"
-  mk_seen=""; mk_hops=0
-  while :; do
-    mk_d="${mk_p%/*}"
-    while [[ -n "$mk_d" && ! -d "$mk_d" ]]; do
-      [[ -L "$mk_d" ]] && mk_block "dangling link on the path"
-      mk_d="${mk_d%/*}"
+  mk_abs="$FILE_PATH"; [[ "$mk_abs" == /* ]] || mk_abs="${REPO_ROOT:-$PWD}/$mk_abs"
+  mk_seen=""
+  # Both readings: ".." applied by the kernel after any link, and ".." tidied as text first.
+  for mk_p in "$mk_abs" "$(mk_lex "$mk_abs")"; do
+    mk_hops=0
+    while :; do
+      mk_d="${mk_p%/*}"
+      while [[ -n "$mk_d" && ! -d "$mk_d" ]]; do
+        [[ -L "$mk_d" ]] && mk_block "dangling link on the path"
+        mk_d="${mk_d%/*}"
+      done
+      mk_seen+="$mk_p"$'\n'"$(cd -P -- "${mk_d:-/}" 2>/dev/null && /bin/pwd -P)"$'\n'
+      [[ -L "$mk_p" ]] || break
+      mk_hops=$((mk_hops + 1)); (( mk_hops <= 40 )) || mk_block "link chain too long"
+      mk_t=$(readlink -- "$mk_p") || mk_block "unreadable link"
+      [[ "$mk_t" == /* ]] || mk_t="${mk_p%/*}/$mk_t"
+      mk_p="$mk_t"
     done
-    mk_seen+="$mk_p"$'\n'"$(cd -P -- "${mk_d:-/}" 2>/dev/null && /bin/pwd -P)"$'\n'
-    [[ -L "$mk_p" ]] || break
-    mk_hops=$((mk_hops + 1)); (( mk_hops <= 40 )) || mk_block "link chain too long"
-    mk_t=$(readlink -- "$mk_p") || mk_block "unreadable link"
-    [[ "$mk_t" == /* ]] || mk_t="${mk_p%/*}/$mk_t"
-    mk_p="$mk_t"
   done
   printf '%s' "$mk_seen" | tr '[:upper:]' '[:lower:]' | grep -qE '(^|/)hook-bypass(/|$)' && mk_block "or a path into it"
 fi
