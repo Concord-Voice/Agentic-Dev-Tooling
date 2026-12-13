@@ -314,6 +314,7 @@ JSON
            'f="$(printf %s ~/.claude/hook-by; printf pass)"; echo x > $f/k/b.txt' \
            "echo x > \$'\\x7e/.claude/hook-bypass/k/b.txt'" 'echo x > $(mktemp -p ~/.claude/hook-bypass/k)' \
            'echo x > ${X:-$HOME/.claude/hook-by}pass/k' "f=\$'\\x7e/.claude/hook-bypass'; echo x > \$f/k" \
+           'f=${HOME}$(printf /.claude/hook-by; printf pass); echo x > $f/k' \
            'ln -s ~/.claude/hook-bypass /tmp/ml && echo x > /tmp/ml/k/b.txt' \
            'ln -s ~/.claude /tmp/mc && echo x > /tmp/mc/hook-by*/k/b.txt'; do
     rc=0; jq -cn --arg c "$c" "$BASH_INPUT" \

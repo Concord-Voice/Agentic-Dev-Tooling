@@ -240,10 +240,11 @@ opaque_subst() {
   # $( and ` run a command; $' decodes escapes (\x68ook); $" translates; ${...} with an
   # operator (${X:-...}) substitutes. Plain ${NAME} is a variable like $NAME.
   [[ "$1" == '$('* || "$1" == '`'* || "$1" == "\$'"* || "$1" == '$"'* || "$1" == '${'* ]] || return 1
-  [[ "$1" =~ ^\$\{[A-Za-z_][A-Za-z0-9_]*\} ]] && return 1
+  [[ "$1" =~ ^\$\{[A-Za-z_][A-Za-z0-9_]*\}(/[^\$\`]*)?$ ]] && return 1
   # Only bare flags, or a template under /tmp, keep mktemp routine: -p DIR or a template
   # elsewhere picks the folder. The tokenizer may already have dropped the closing ")".
-  [[ "$1" =~ ^\$\(mktemp(\ -[dqtu]+)*(\ /tmp/[A-Za-z0-9._-]*XXX+)?\)?$ ]] && return 1
+  # TMPDIR set by the command would also choose it.
+  [[ "$COMMAND" != *TMPDIR* && "$1" =~ ^\$\(mktemp(\ -[dqtu]+)*(\ /tmp/[A-Za-z0-9._-]*XXX+)?\)?$ ]] && return 1
   return 0
 }
 
@@ -313,7 +314,16 @@ while IFS= read -r _a; do
   # The value may be quoted: f="$(...)" is the usual spelling.
   _v="${_a#*=}"; _v="${_v#[\"\']}"
   opaque_subst "$_v" && OPAQUE_VARS+="${_a%%=*}"$'\n'
-done <<< "$(printf '%s' "$COMMAND" | grep -oE '(^|[^A-Za-z0-9_])[A-Za-z_][A-Za-z0-9_]*=["'"'"']?(\$\(|`|\$["'"'"'{])[^)`]*\)?' | sed -E 's/^[^A-Za-z_]//')"
+done <<< "$(printf '%s' "$COMMAND" | grep -oE '(^|[^A-Za-z0-9_])[A-Za-z_][A-Za-z0-9_]*=["'"'"']?(\$\(|`)[^)`]*\)?' | sed -E 's/^[^A-Za-z_]//')"
+# ...and any assignment whose value holds a run-time expansion past its start:
+# f=${HOME}$(...), f=pre$'\x68'.... A ${NAME} on its own is a plain variable.
+while IFS= read -r _a; do
+  _v="${_a#*=}"; _v="${_v#[\"\']}"
+  [[ "$_v" == '$(mktemp'* ]] && continue   # judged whole by the scan above
+  while [[ "$_v" =~ ^(.*)\$\{[A-Za-z_][A-Za-z0-9_]*\}(.*)$ ]]; do _v="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"; done
+  [[ "$_v" == *'$('* || "$_v" == *'`'* || "$_v" == *"\$'"* || "$_v" == *'$"'* || "$_v" == *'${'* ]] \
+    && OPAQUE_VARS+="${_a%%=*}"$'\n'
+done <<< "$(printf '%s' "$COMMAND" | grep -oE '(^|[^A-Za-z0-9_])[A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|]*' | sed -E 's/^[^A-Za-z_]//')"
 if [[ "$_mstrip" -gt "$_mraw" ]]; then
   echo "BLOCKED: Bash command spells the bypass-marker folder ~/.claude/hook-bypass through quotes or expansions. Requires explicit user approval." >&2
   exit 2
