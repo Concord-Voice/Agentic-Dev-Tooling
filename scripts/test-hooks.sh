@@ -311,13 +311,16 @@ JSON
            'echo x > $(echo ~/.claude)/hook-by$(echo p)ass/k/b.txt' \
            "echo hook-bypass; echo x > ~/.claude/hook-by'p'ass/k/b.txt" 'echo x > $(echo L2Fi | base64 -d)/k' \
            'f=$(printf %s ~/.cl; printf aude/h; printf ook-bypass); echo x > $f/k/b.txt' \
+           'f="$(printf %s ~/.claude/hook-by; printf pass)"; echo x > $f/k/b.txt' \
+           "echo x > \$'\\x7e/.claude/hook-bypass/k/b.txt'" 'echo x > $(mktemp -p ~/.claude/hook-bypass/k)' \
+           'echo x > ${X:-$HOME/.claude/hook-by}pass/k' "f=\$'\\x7e/.claude/hook-bypass'; echo x > \$f/k" \
            'ln -s ~/.claude/hook-bypass /tmp/ml && echo x > /tmp/ml/k/b.txt' \
            'ln -s ~/.claude /tmp/mc && echo x > /tmp/mc/hook-by*/k/b.txt'; do
     rc=0; jq -cn --arg c "$c" "$BASH_INPUT" \
       | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
     [[ "$rc" == 2 ]] || exit 45
   done
-  for c in 'ln -s src/a.go /tmp/ml' 'echo x > src/*.go' 'echo x > src/{a,b}.go' 'echo x > out-$(date +%s).log' 'echo x > $(mktemp)' 'f=$(mktemp); echo x > "$f"' \
+  for c in 'ln -s src/a.go /tmp/ml' 'echo x > src/*.go' 'echo x > src/{a,b}.go' 'echo x > out-$(date +%s).log' 'echo x > $(mktemp)' 'f=$(mktemp); echo x > "$f"' 'd=$(mktemp -d /tmp/t.XXXXXX); echo x > $d/a' 'echo x > ${HOME}/notes.txt' \
            'grep hook-bypass README.md > notes.txt' "echo x > 'out file.txt'"; do
     rc=0; jq -cn --arg c "$c" "$BASH_INPUT" \
       | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?

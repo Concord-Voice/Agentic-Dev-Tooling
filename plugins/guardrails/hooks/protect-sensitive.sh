@@ -237,9 +237,13 @@ near_marker_area() {
 # the hook cannot know. `$(mktemp ...)` is the routine exception; a template naming
 # hook-bypass is still caught by the marker checks.
 opaque_subst() {
-  [[ "$1" == '$('* || "$1" == '`'* ]] || return 1
-  # The tokenizer may already have taken the closing ")" off a redirect target.
-  [[ "$1" =~ ^\$\(mktemp([[:space:]][^\;\&\|\$\`\(\)]*)?\)?$ ]] && return 1
+  # $( and ` run a command; $' decodes escapes (\x68ook); $" translates; ${...} with an
+  # operator (${X:-...}) substitutes. Plain ${NAME} is a variable like $NAME.
+  [[ "$1" == '$('* || "$1" == '`'* || "$1" == "\$'"* || "$1" == '$"'* || "$1" == '${'* ]] || return 1
+  [[ "$1" =~ ^\$\{[A-Za-z_][A-Za-z0-9_]*\} ]] && return 1
+  # Only bare flags, or a template under /tmp, keep mktemp routine: -p DIR or a template
+  # elsewhere picks the folder. The tokenizer may already have dropped the closing ")".
+  [[ "$1" =~ ^\$\(mktemp(\ -[dqtu]+)*(\ /tmp/[A-Za-z0-9._-]*XXX+)?\)?$ ]] && return 1
   return 0
 }
 
@@ -305,8 +309,11 @@ _mstrip=$(printf '%s' "$_mm" | grep -o 'hook-bypass' | wc -l)
 # any target that uses one is refused.
 OPAQUE_VARS=""
 while IFS= read -r _a; do
-  [[ -n "$_a" ]] && opaque_subst "${_a#*=}" && OPAQUE_VARS+="${_a%%=*}"$'\n'
-done <<< "$(printf '%s' "$COMMAND" | grep -oE '(^|[^A-Za-z0-9_])[A-Za-z_][A-Za-z0-9_]*=(\$\(|`)[^)`]*\)?' | sed -E 's/^[^A-Za-z_]//')"
+  [[ -n "$_a" ]] || continue
+  # The value may be quoted: f="$(...)" is the usual spelling.
+  _v="${_a#*=}"; _v="${_v#[\"\']}"
+  opaque_subst "$_v" && OPAQUE_VARS+="${_a%%=*}"$'\n'
+done <<< "$(printf '%s' "$COMMAND" | grep -oE '(^|[^A-Za-z0-9_])[A-Za-z_][A-Za-z0-9_]*=["'"'"']?(\$\(|`|\$["'"'"'{])[^)`]*\)?' | sed -E 's/^[^A-Za-z_]//')"
 if [[ "$_mstrip" -gt "$_mraw" ]]; then
   echo "BLOCKED: Bash command spells the bypass-marker folder ~/.claude/hook-bypass through quotes or expansions. Requires explicit user approval." >&2
   exit 2
