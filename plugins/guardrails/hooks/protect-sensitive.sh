@@ -180,10 +180,15 @@ in_marker_area() {
     canonical_path "${HOME%/}/.claude/hook-bypass" || return 1
     MARKER_AREA="$CANON"
   fi
-  # A glob is expanded by the shell at run time, so the text names nothing yet. Fail
-  # closed: the folder the glob starts from must not reach the marker folder.
-  if [[ "$1" == *[\*\?\[]* ]]; then
-    pre="${1%%[\*\?\[]*}"
+  # A glob, brace, substitution or variable the walker could not resolve is expanded by the
+  # shell at run time, so the text names nothing yet. Fail closed: the folder the expansion
+  # starts from must not reach the marker folder, and the text must not name it.
+  abs_path "$1" .
+  if [[ "$ABS" == *[\*\?\[\{\$\`]* ]]; then
+    shopt -s nocasematch
+    [[ "$ABS" == *hook-bypass* ]] && { shopt -u nocasematch; return 0; }
+    shopt -u nocasematch
+    pre="${ABS%%[\*\?\[\{\$\`]*}"
     if [[ "$pre" == */* ]]; then pre="${pre%/*}"; [[ -n "$pre" ]] || pre=/; else pre=.; fi
     near_marker_area "$pre" && return 0
   fi
@@ -1763,14 +1768,15 @@ if [ -z "$FILE_PATH" ] && [ -n "$COMMAND" ]; then
         t="${t%\"}"; t="${t#\"}"; t="${t%\'}"; t="${t#\'}"
         t="${t%\)}"; t="${t%\}}"
         [ -z "$t" ] && continue
-        if [[ "$t" == $'\002'* ]]; then
-          t="${t#$'\002'}"
-          if in_marker_area "$t"; then
-            echo "BLOCKED: Bash command writes into the bypass-marker folder ~/.claude/hook-bypass: $t. Requires explicit user approval." >&2
-            exit 2
-          fi
-          continue
+        # The marker-folder check sees every target as written, before the expansions below
+        # drop what they cannot resolve; a scratch target (tagged \002) gets only this check.
+        scratch=0
+        [[ "$t" == $'\002'* ]] && { t="${t#$'\002'}"; scratch=1; }
+        if in_marker_area "$t"; then
+          echo "BLOCKED: Bash command writes into the bypass-marker folder ~/.claude/hook-bypass: $t. Requires explicit user approval." >&2
+          exit 2
         fi
+        [[ "$scratch" == 1 ]] && continue
         # A literal assignment earlier in the command names the real path. EVERY value
         # it could hold is checked — the last unconditional one, plus any recorded
         # behind `&&`/`||`, where the tokenizer cannot know whether the branch ran.

@@ -304,13 +304,15 @@ JSON
   [[ "$rc" == 2 ]] || exit 45
   # A glob, and a symlink made earlier in the same command, name the folder only at run time.
   for c in 'echo x > ~/.claude/hook-by*/k/b.txt' 'echo x | tee ~/.claude/[h]ook-bypass/k/b.txt' \
+           'echo x > ~/.claude/hook-$(echo bypass)/k/b.txt' 'echo x > ${X:-~/.claude/hook-bypass}/k/b.txt' 'echo x > ~/.claude/hook-$UNSET/k/b.txt' \
+           'ln -s ~/.claude/hook-{bypass,} /tmp/mq' \
            'ln -s ~/.claude/hook-bypass /tmp/ml && echo x > /tmp/ml/k/b.txt' \
            'ln -s ~/.claude /tmp/mc && echo x > /tmp/mc/hook-by*/k/b.txt'; do
     rc=0; jq -cn --arg c "$c" '{tool_name:"Bash",tool_input:{command:$c}}' \
       | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
     [[ "$rc" == 2 ]] || exit 45
   done
-  for c in 'ln -s src/a.go /tmp/ml' 'echo x > src/*.go'; do
+  for c in 'ln -s src/a.go /tmp/ml' 'echo x > src/*.go' 'echo x > src/{a,b}.go' 'echo x > out-$(date +%s).log'; do
     rc=0; jq -cn --arg c "$c" '{tool_name:"Bash",tool_input:{command:$c}}' \
       | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
     [[ "$rc" == 0 ]] || exit 45
