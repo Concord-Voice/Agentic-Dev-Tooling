@@ -70,7 +70,7 @@ The hook string-matches the prefix in the command text (NOT the inherited env va
 
 The hook reads markers only from your home folder, never from the repository, so a pull request cannot supply one. It refuses a marker when the marker or any folder from `~/.claude` down to it is a symlink, is not owned by you, or is spelled differently on disk (another letter case, for example). Write the marker yourself, in your own terminal. The hook does not parse shell commands for marker writes; the settings `install.sh` merges guard the folder instead:
 
-- `permissions.deny` holds `Edit(~/.claude/hook-bypass/**)`, which stops Write, Edit and NotebookEdit.
+- `permissions.deny` holds `Edit(~/.claude/hook-bypass/**)`, which stops Write, Edit and NotebookEdit. The hook backs it up for file tools only: it refuses any file path with a component named `hook-bypass`, in any letter case, as written, after resolving its folder, or through a last-component link, even in a repository with no patterns.
 - `sandbox.filesystem.denyWrite` holds `~/.claude/hook-bypass`, which stops shell commands and their child processes at the OS level, but only when the sandbox is enabled. The shipped settings do not enable it (planned org-wide).
 
 **Residual risk:** with the sandbox off, or with `dangerouslyDisableSandbox` allowed, a shell command can write a marker. A session without these settings has neither guard.

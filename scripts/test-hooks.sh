@@ -289,6 +289,19 @@ JSON
   [[ "$(psrc)" == 2 ]] || exit 46
   mv "$HT/.claude/Hook-Bypass" "$HT/.claude/Hook-Bypass-tmp" && mv "$HT/.claude/Hook-Bypass-tmp" "$HT/.claude/hook-bypass" || exit 99
   [[ "$(psrc)" == 0 ]] || exit 46
+  # (l) File tools are refused in the marker folder however the path spells it, even with no
+  #     configured patterns: letter case, "..", a symlinked folder, a last-component link.
+  printf '{}' > .claude/repo-config.json
+  mkdir -p "$HT/.claude/x" "$HT/.claude/hook-bypass/k" || exit 99
+  LNK=$(mktemp -d) && ln -s "$HT/.claude/hook-bypass" "$LNK/l" && ln -s "$HT/.claude/hook-bypass/k/t.txt" "$LNK/f" || exit 99
+  for w in "$MARKER" "$HT/.Claude/Hook-Bypass/k/b.txt" "$HT/.claude/x/../hook-bypass/k/b.txt" "$LNK/l/k/b.txt" "$LNK/f"; do
+    for tool in Write Edit; do
+      rc=0; jq -cn --arg t "$tool" --arg p "$w" '{tool_name:$t,tool_input:{file_path:$p}}' \
+        | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
+      [[ "$rc" == 2 ]] || { rm -f "$LNK/l" "$LNK/f"; rmdir "$LNK"; exit 47; }
+    done
+  done
+  rm -f "$LNK/l" "$LNK/f"; rmdir "$LNK"
   # (j) Ordinary commands pass, with patterns configured and with none (the early exit). The
   #     hook does not parse Bash for marker writes: the shipped settings guard the marker
   #     folder (Edit deny rule, sandbox denyWrite), and scripts/test-install.sh checks them.
@@ -320,6 +333,7 @@ case "$mrc" in
   44) fail "marker: repo and branch keys must be one-to-one" ;;
   46) fail "marker: only exact on-disk folder and file names may authorize" ;;
   45) fail "marker: ordinary Bash commands must pass, with and without configured patterns" ;;
+  47) fail "marker: file tools must be refused in the marker folder in every spelling" ;;
   43) fail "marker: the example tooling pattern must block writing a home marker" ;;
   42) fail "marker: --marker-path must print \$HOME/.claude/hook-bypass/<repo-key>/<branch-key>.txt" ;;
   *) fail "marker: unexpected failure ($mrc)" ;;

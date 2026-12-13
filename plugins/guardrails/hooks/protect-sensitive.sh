@@ -188,6 +188,23 @@ PROTECTED_PATTERNS=$( { [[ -f "$RC_FILE" ]] && jq -r '.hooks.protected_patterns[
   [[ -n "$RC_DEFAULT" ]] && jq -r '.hooks.protected_patterns[]? // empty' <<<"$RC_DEFAULT"; } 2>/dev/null | awk 'NF && !seen[$0]++')
 # No patterns means nothing is protected, so skip the walk instead of paying for it
 # on every Bash call. A marker can only widen what is allowed, so it does not matter here.
+# File tools: the settings' Edit(~/.claude/hook-bypass/**) deny rule is the guard for the
+# marker folder. This backstop catches what a literal rule can miss: another letter case on a
+# case-insensitive disk, "..", or a symlink. Any path component named hook-bypass, in the path
+# as written, in its deepest existing folder resolved, or in a last-component link, is refused.
+# It runs before the no-patterns exit. Shell commands are not parsed for markers; the sandbox's
+# denyWrite covers them once the sandbox is enabled.
+if [[ -n "$FILE_PATH" ]]; then
+  mk_abs="$FILE_PATH"; [[ "$mk_abs" == /* ]] || mk_abs="${REPO_ROOT:-$PWD}/$mk_abs"
+  mk_d="${mk_abs%/*}"
+  while [[ -n "$mk_d" && ! -d "$mk_d" ]]; do mk_d="${mk_d%/*}"; done
+  mk_seen="$mk_abs"$'\n'"$(cd -P -- "${mk_d:-/}" 2>/dev/null && /bin/pwd -P)"
+  [[ -L "$mk_abs" ]] && mk_seen+=$'\n'"$(readlink -- "$mk_abs")"
+  if printf '%s\n' "$mk_seen" | tr '[:upper:]' '[:lower:]' | grep -qE '(^|/)hook-bypass(/|$)'; then
+    echo "BLOCKED: Editing the bypass-marker folder ~/.claude/hook-bypass: $FILE_PATH. Write markers yourself, in your own terminal." >&2
+    exit 2
+  fi
+fi
 [[ -n "$PROTECTED_PATTERNS" ]] || exit 0
 
 # list_descendants <repo-relative-dir> — what a recursive delete of it would take.
