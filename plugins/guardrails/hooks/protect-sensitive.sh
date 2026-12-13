@@ -188,10 +188,10 @@ RC_DEFAULT=""
 declare -F rc_default_config >/dev/null && RC_DEFAULT=$(rc_default_config "$REPO_ROOT") || RC_DEFAULT=""
 PROTECTED_PATTERNS=$( { [[ -f "$RC_FILE" ]] && jq -r '.hooks.protected_patterns[]? // empty' "$RC_FILE"
   [[ -n "$RC_DEFAULT" ]] && jq -r '.hooks.protected_patterns[]? // empty' <<<"$RC_DEFAULT"; } 2>/dev/null | awk 'NF && !seen[$0]++')
-# No patterns means nothing is protected, so skip the walk instead of paying for it on
-# every Bash call. The marker folder is not guarded here: the file-tool backstop above has
-# already run, and shell commands are covered by the settings' sandbox denyWrite once the
-# sandbox is enabled (README, "Bypass"; threat model item 4).
+# No patterns means nothing is protected, so the exit below skips the walk instead of paying
+# for it on every Bash call. The file-tool backstop for the marker folder runs before that
+# exit; shell commands are left to the settings' sandbox denyWrite, which applies once the
+# sandbox is enabled (hooks README, "protect-sensitive.sh -- marker file"; threat model 4).
 # File tools: the settings' Edit(~/.claude/hook-bypass/**) deny rule is the guard for the
 # marker folder. This backstop catches what a literal rule can miss: another letter case on a
 # case-insensitive disk, "..", or symlinks. The last component's link chain is followed to its
