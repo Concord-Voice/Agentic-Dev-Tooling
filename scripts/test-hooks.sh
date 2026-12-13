@@ -225,8 +225,12 @@ JSON
   rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/.claude/skills/svc/${ENTRY#services/}")" >/dev/null 2>&1 || rc=$?
   rm -f .claude/skills/svc
   [[ "$rc" == 2 ]] || exit 31
-  rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/.claude/skills/auth/SKILL.md")" >/dev/null 2>&1 || rc=$?
-  [[ "$rc" == 0 ]] || exit 31
+  for w in .claude/skills/auth/SKILL.md .claude/skills/new/auth/SKILL.md; do   # a new folder too
+    rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/$w")" >/dev/null 2>&1 || rc=$?
+    [[ "$rc" == 0 ]] || exit 31
+  done
+  rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/.claude/skills/new/../../../$ENTRY")" >/dev/null 2>&1 || rc=$?
+  [[ "$rc" == 2 ]] || exit 31
   # (b) A home marker entry (repo-relative path) ALLOWS the file, and the log names the marker.
   mkdir -p "$(dirname "$MARKER")" && echo "$ENTRY" > "$MARKER"
   err="$("$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/$ENTRY")" 2>&1 >/dev/null)"; rc=$?
@@ -285,81 +289,18 @@ JSON
   [[ "$(psrc)" == 2 ]] || exit 46
   mv "$HT/.claude/Hook-Bypass" "$HT/.claude/Hook-Bypass-tmp" && mv "$HT/.claude/Hook-Bypass-tmp" "$HT/.claude/hook-bypass" || exit 99
   [[ "$(psrc)" == 0 ]] || exit 46
-  # (j) The marker folder is protected even when the repository configures no patterns.
-  printf '{}' > .claude/repo-config.json
-  relm=$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$HT/.claude/skills/../hook-bypass/k/b.txt" "$(pwd -P)") || exit 99
-  for w in "$MARKER" "$HT/.claude/skills/../hook-bypass/k/b.txt" "$relm"; do
-    rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$w")" >/dev/null 2>&1 || rc=$?
-    [[ "$rc" == 2 ]] || exit 45
-    rc=0; jq -cn --arg p "$w" '{tool_name:"Edit",tool_input:{file_path:$p,old_string:"a",new_string:"b"}}' \
-      | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
-    [[ "$rc" == 2 ]] || exit 45
+  # (j) Ordinary commands pass, with patterns configured and with none (the early exit). The
+  #     hook does not parse Bash for marker writes: the shipped settings guard the marker
+  #     folder (Edit deny rule, sandbox denyWrite), and scripts/test-install.sh checks them.
+  for cfg in '{ "hooks": { "protected_patterns": ["/auth/"] } }' '{}'; do
+    printf '%s' "$cfg" > .claude/repo-config.json
+    for c in 'n=$(date +%s); echo > out-$n.log' 'echo x > out-$(date +%s).log' 'f=$(mktemp); echo x > "$f"' \
+             'echo x > src/*.go' 'grep hook-bypass README.md > notes.txt' "echo x > 'out file.txt'"; do
+      rc=0; jq -cn --arg c "$c" "$BASH_INPUT" \
+        | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
+      [[ "$rc" == 0 ]] || exit 45
+    done
   done
-  rc=0; jq -cn --arg c 'echo x > ~/.claude/hook-bypass/k/feature__test.txt' "$BASH_INPUT" \
-    | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
-  [[ "$rc" == 2 ]] || exit 45
-  # Other spellings of the folder: letter case, "//", "..", and a symlink under /tmp, which
-  # the scratch exemption would otherwise skip.
-  mkdir -p "$HT/.claude/x"
-  # Also: ".." after a symlink (the kernel climbs from the link's target), and a symlink as the
-  # last component, pointing at a marker file.
-  LNK=$(mktemp -d /tmp/marker-link.XXXXXX) && ln -s "$HT/.claude/hook-bypass" "$LNK/l" && ln -s "$HT/.claude/x" "$LNK/l2" \
-    && mkdir -p "$HT/.claude/hook-bypass/k" && : > "$HT/.claude/hook-bypass/k/t.txt" && ln -s "$HT/.claude/hook-bypass/k/t.txt" "$LNK/f" || exit 99
-  for w in "$HT/.Claude/Hook-Bypass/k/b.txt" "$HT/.claude//hook-bypass/k/b.txt" "$HT/.claude/x/../hook-bypass/k/b.txt" "$LNK/l/k/b.txt" \
-           "$LNK/l2/../hook-bypass/k/b.txt" "$LNK/f"; do
-    rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$w")" >/dev/null 2>&1 || rc=$?
-    [[ "$rc" == 2 ]] || { rm -f "$LNK/l" "$LNK/l2" "$LNK/f"; rmdir "$LNK"; exit 45; }
-    rc=0; jq -cn --arg c "echo x > $w" "$BASH_INPUT" \
-      | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
-    [[ "$rc" == 2 ]] || { rm -f "$LNK/l" "$LNK/l2" "$LNK/f"; rmdir "$LNK"; exit 45; }
-  done
-  # A relative operand from the session's directory, through a symlink.
-  rc=0; jq -cn --arg c "echo x > l/k/b.txt" "$BASH_INPUT" \
-    | (cd "$LNK" && "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1) || rc=$?
-  rm -f "$LNK/l" "$LNK/l2" "$LNK/f"; rmdir "$LNK"
-  [[ "$rc" == 2 ]] || exit 45
-  # A glob, and a symlink made earlier in the same command, name the folder only at run time.
-  for c in 'echo x > ~/.claude/hook-by*/k/b.txt' 'echo x | tee ~/.claude/[h]ook-bypass/k/b.txt' \
-           'echo x > ~/.claude/hook-$(echo bypass)/k/b.txt' 'echo x > ${X:-~/.claude/hook-bypass}/k/b.txt' 'echo x > ~/.claude/hook-$UNSET/k/b.txt' \
-           'ln -s ~/.claude/hook-{bypass,} /tmp/mq' "echo x > ~/.claude/hook-by'p'ass/k/b.txt" \
-           'echo x > ~/.claude/hook-by\pass/k/b.txt' 'cd ~/.claude && echo x > $(echo hook-by)pass/k/b.txt' \
-           'echo x > $(echo ~/.claude)/hook-by$(echo p)ass/k/b.txt' \
-           "echo hook-bypass; echo x > ~/.claude/hook-by'p'ass/k/b.txt" 'echo x > $(echo L2Fi | base64 -d)/k' \
-           'f=$(printf %s ~/.cl; printf aude/h; printf ook-bypass); echo x > $f/k/b.txt' \
-           'f="$(printf %s ~/.claude/hook-by; printf pass)"; echo x > $f/k/b.txt' \
-           "echo x > \$'\\x7e/.claude/hook-bypass/k/b.txt'" 'echo x > $(mktemp -p ~/.claude/hook-bypass/k)' \
-           'echo x > ${X:-$HOME/.claude/hook-by}pass/k' "f=\$'\\x7e/.claude/hook-bypass'; echo x > \$f/k" \
-           'f=${HOME}$(printf /.claude/hook-by; printf pass); echo x > $f/k' \
-           'f="x $(printf /.claude/hook-by; printf pass)"; echo x > ~$f/k' 'f=$(mktemp)/../../.claude/hook-$(echo by)pass; echo x > $f/k' \
-           'f=~/.claude; f+=/hook-by; f+=pass; echo x > $f/k/b.txt' 'f[0]=$(printf ~/.claude/hook-by; printf pass); echo x > $f/k' \
-           'f=$(mktemp -td); echo x > $f/k' \
-           'ln -s ~/.claude/hook-bypass /tmp/ml && echo x > /tmp/ml/k/b.txt' \
-           'ln -s ~/.claude /tmp/mc && echo x > /tmp/mc/hook-by*/k/b.txt'; do
-    rc=0; jq -cn --arg c "$c" "$BASH_INPUT" \
-      | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
-    [[ "$rc" == 2 ]] || exit 45
-  done
-  for c in 'ln -s src/a.go /tmp/ml' 'echo x > src/*.go' 'echo x > src/{a,b}.go' 'echo x > out-$(date +%s).log' 'echo x > $(mktemp)' 'f=$(mktemp); echo x > "$f"' 'd=$(mktemp -d /tmp/t.XXXXXX); echo x > $d/a' 'echo x > ${HOME}/notes.txt' \
-           'grep hook-bypass README.md > notes.txt' "echo x > 'out file.txt'"; do
-    rc=0; jq -cn --arg c "$c" "$BASH_INPUT" \
-      | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
-    [[ "$rc" == 0 ]] || exit 45
-  done
-  rc=0; jq -cn --arg c "echo x > /tmp/plain-scratch.txt" "$BASH_INPUT" \
-    | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
-  [[ "$rc" == 0 ]] || exit 45
-  # Bounds. A value longer than the 4096-character scan is opaque however its quotes pad it,
-  # options (--flag=value) are not assignments, and past 1000 assignments the command is
-  # refused rather than left to a hook timeout, which fails open.
-  pad=$(printf "''%.0s" $(seq 2100))
-  for c in "f=$pad\$(printf ~/.claude/hook-by; printf pass); echo x > \$f/k" \
-           "$(for i in $(seq 1001); do printf 'v%s=x; ' "$i"; done)echo ok"; do
-    rc=0; jq -cn --arg c "$c" "$BASH_INPUT" | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
-    [[ "$rc" == 2 ]] || exit 47
-  done
-  c="printf x $(for i in $(seq 300); do printf -- '--opt%s=y ' "$i"; done)> /tmp/opts.txt"
-  rc=0; jq -cn --arg c "$c" "$BASH_INPUT" | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
-  [[ "$rc" == 0 ]] || exit 47
   # (h) The example config's tooling pattern stops an agent from writing a home marker.
   jq '{hooks:{protected_patterns:.hooks.protected_patterns}}' "$HERE/../config/repo-config.example.json" > .claude/repo-config.json || exit 99
   rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$MARKER")" >/dev/null 2>&1 || rc=$?
@@ -378,8 +319,7 @@ case "$mrc" in
   38) fail "marker: a marker inside the repository must allow nothing (file BLOCKED)" ;;
   44) fail "marker: repo and branch keys must be one-to-one" ;;
   46) fail "marker: only exact on-disk folder and file names may authorize" ;;
-  47) fail "marker: cut words are opaque, options are not assignments, and oversize commands are refused" ;;
-  45) fail "marker: the marker folder must be protected, in every spelling, even with no configured patterns" ;;
+  45) fail "marker: ordinary Bash commands must pass, with and without configured patterns" ;;
   43) fail "marker: the example tooling pattern must block writing a home marker" ;;
   42) fail "marker: --marker-path must print \$HOME/.claude/hook-bypass/<repo-key>/<branch-key>.txt" ;;
   *) fail "marker: unexpected failure ($mrc)" ;;

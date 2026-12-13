@@ -15,8 +15,14 @@
       "Read(~/.ssh/**)",
       "Read(~/.aws/**)",
       "Read(~/.config/gcloud/**)",
-      "Read(~/.kube/**)"
+      "Read(~/.kube/**)",
+      "Edit(~/.claude/hook-bypass/**)"
     ]
+  },
+  "sandbox": {
+    "filesystem": {
+      "denyWrite": ["~/.claude/hook-bypass"]
+    }
   },
   "hooks": {
     "PreToolUse": [

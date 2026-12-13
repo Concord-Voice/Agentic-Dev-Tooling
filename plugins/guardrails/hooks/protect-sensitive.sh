@@ -115,140 +115,6 @@ marker_trusted() {
   [[ "$p" == "$home" ]]
 }
 
-# abs_path <path> <base> — sets ABS: the path made absolute against <base>, with the shell's
-# home spellings expanded (a Bash operand may still carry them).
-abs_path() {
-  local h="${HOME%/}"
-  ABS="$1"
-  # The quoted '~' is the literal character the operand holds, matched on purpose.
-  # shellcheck disable=SC2088
-  case "$ABS" in
-    '~'|'~/'*) ABS="$h${ABS#\~}" ;;
-    '$HOME'|'$HOME/'*) ABS="$h${ABS#\$HOME}" ;;
-    '${HOME}'|'${HOME}/'*) ABS="$h${ABS#\$\{HOME\}}" ;;
-    *) ;;
-  esac
-  [[ "$ABS" == /* ]] || ABS="${2%/}/$ABS"
-}
-
-# lexnorm <absolute path> — sets LEX: ".", ".." and repeated "/" removed by text alone.
-lexnorm() {
-  local part parts out=()
-  IFS=/ read -ra parts <<<"${1#/}"
-  for part in "${parts[@]}"; do
-    case "$part" in
-      ''|.) ;;
-      ..) [[ "${#out[@]}" -gt 0 ]] && out=("${out[@]:0:${#out[@]}-1}") ;;
-      *) out+=("$part") ;;
-    esac
-  done
-  LEX=""
-  for part in "${out[@]}"; do LEX+="/$part"; done
-  [[ -n "$LEX" ]] || LEX=/
-}
-
-# canonical_path <absolute path> — sets CANON: where the kernel would land. A symlink met while
-# walking back, the last component included, is followed (a link to a file writes that file).
-# The deepest existing directory is resolved PHYSICALLY (cd -P, so ".." applies after a
-# symlink, as the kernel does it, and /bin/pwd -P reports on-disk names and case); the
-# missing rest is normalised by text.
-canonical_path() {
-  local p="$1" rest="" t n=0
-  while :; do
-    if [[ -L "$p" ]]; then
-      n=$((n + 1)); [[ "$n" -le 40 ]] || return 1
-      t=$(readlink "$p") || return 1
-      [[ "$t" == /* ]] || t="${p%/*}/$t"
-      p="$t"; continue
-    fi
-    [[ -d "$p" ]] && break
-    rest="/${p##*/}$rest"; p="${p%/*}"
-    [[ -n "$p" ]] || { p=/; break; }
-  done
-  p=$(cd -P -- "$p" 2>/dev/null && /bin/pwd -P) || return 1
-  lexnorm "${p%/}$rest"
-  CANON="$LEX"
-}
-
-# in_marker_area <path> — 0 when a write to the path would land in ~/.claude/hook-bypass,
-# compared without regard to case. Both readings of ".." are checked: the kernel's (after
-# symlinks) and a tool's that tidies the text first (before them).
-MARKER_AREA=""
-in_marker_area() {
-  # Quote removal, as the shell does it: hook-by'p'ass and hook-by\pass name the folder.
-  local subj="${1//[\'\"\\]/}" base c pre r=1
-  shift
-  if [[ -z "$MARKER_AREA" ]]; then
-    canonical_path "${HOME%/}/.claude/hook-bypass" || return 1
-    MARKER_AREA="$CANON"
-  fi
-  # A glob, brace, substitution or variable the walker could not resolve is expanded by the
-  # shell at run time, so the text names nothing yet. Fail closed: the folder the expansion
-  # starts from must not reach the marker folder, and the text must not name it.
-  abs_path "$subj" .
-  if [[ "$ABS" == *[\*\?\[\{\$\`]* ]]; then
-    shopt -s nocasematch
-    [[ "$ABS" == *hook-bypass* ]] && { shopt -u nocasematch; return 0; }
-    shopt -u nocasematch
-    pre="${ABS%%[\*\?\[\{\$\`]*}"
-    if [[ "$pre" == */* ]]; then pre="${pre%/*}"; [[ -n "$pre" ]] || pre=/; else pre=.; fi
-    near_marker_area "$pre" "$@" && return 0
-  fi
-  shopt -s nocasematch
-  # Backstop for a base the walker cannot know (pushd, for one): any component named
-  # hook-bypass, in any case, counts.
-  [[ "/$subj/" == */hook-bypass/* ]] && r=0
-  # A relative subject may be repo-relative or relative to the session's directory: try both.
-  for base in "$@" "${REPO_ROOT:-$PWD}" "$PWD"; do
-    [[ "$r" == 0 ]] && break
-    [[ -n "$base" ]] || continue
-    abs_path "$subj" "$base"
-    for c in "$ABS" "$(lexnorm "$ABS"; printf '%s' "$LEX")"; do
-      canonical_path "$c" || continue
-      [[ "$CANON" == "$MARKER_AREA" || "$CANON" == "$MARKER_AREA"/* ]] && { r=0; break; }
-    done
-  done
-  shopt -u nocasematch
-  return "$r"
-}
-
-# near_marker_area <path> [base...] — 0 when the path resolves to the marker folder, into it,
-# or to a folder that contains it (a link to such a folder, or a glob under it, reaches it).
-# Relative paths are tried against each base, the project root and the session's directory.
-near_marker_area() {
-  local p="$1" base c r=1
-  shift
-  in_marker_area "$p" "$@" && return 0
-  p="${p//[\'\"\\]/}"
-  shopt -s nocasematch
-  for base in "$@" "${REPO_ROOT:-$PWD}" "$PWD"; do
-    [[ -n "$base" ]] || continue
-    abs_path "$p" "$base"
-    for c in "$ABS" "$(lexnorm "$ABS"; printf '%s' "$LEX")"; do
-      canonical_path "$c" || continue
-      [[ "$CANON" == / || "$MARKER_AREA" == "$CANON"/* ]] && { r=0; break 2; }
-    done
-  done
-  shopt -u nocasematch
-  return "$r"
-}
-
-# opaque_subst <word> — 0 when the word starts with a command substitution, whose output
-# the hook cannot know. `$(mktemp ...)` is the routine exception; a template naming
-# hook-bypass is still caught by the marker checks.
-opaque_subst() {
-  local w="$1"
-  # $( and ` run a command; $' decodes escapes (\x68ook); $" translates; ${...} with an
-  # operator (${X:-...}) substitutes. Plain ${NAME} is a variable like $NAME.
-  [[ "$w" == '$('* || "$w" == '`'* || "$w" == "\$'"* || "$w" == '$"'* || "$w" == '${'* ]] || return 1
-  [[ "$w" =~ ^\$\{[A-Za-z_][A-Za-z0-9_]*\}(/[^\$\`]*)?$ ]] && return 1
-  # Only bare -d/-q/-u flags, or a template under /tmp, keep mktemp routine: -t and -p DIR
-  # pick the folder (TMPDIR, or DIR), as does a template elsewhere or TMPDIR set by the
-  # command. The tokenizer may already have dropped the closing ")".
-  [[ "$COMMAND" != *TMPDIR* && "$w" =~ ^\$\(mktemp(\ -[dqu]+)*(\ /tmp/[A-Za-z0-9._-]*XXX+)?\)?$ ]] && return 1
-  return 0
-}
-
 # `protect-sensitive.sh --marker-path [project-dir]` prints the marker path for the current
 # branch. Pass the directory Claude Code was opened in when it is not the checkout root.
 if [[ "${1:-}" == --marker-path ]]; then
@@ -295,81 +161,6 @@ COMMAND=$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/nul
 # can merge two lines of a quoted string, which over-collects, whereas leaving the
 # split intact drops a real command on the floor. The awk form is used because BSD
 # and GNU sed disagree about multi-line handling far more than awk does.
-# 1 when the command names the marker folder once quotes, backslashes and expansion
-# characters are removed.
-MARKER_MENTION=0
-_mm=$(printf '%s' "$COMMAND" | tr -d "'\"\\\\\$(){}\`" | tr '[:upper:]' '[:lower:]')
-[[ "$_mm" == *hook-bypass* ]] && MARKER_MENTION=1
-# Naming the folder ONLY through quotes, backslashes or expansions (hook-by'p'ass,
-# $(echo hook-by)pass) is never routine, and the tokenizer below drops quoted spans
-# inside a word. Refuse it outright.
-# Counted, so a plain mention elsewhere in the command does not cover a hidden one.
-_mraw=$(printf '%s' "$COMMAND" | tr '[:upper:]' '[:lower:]' | grep -o 'hook-bypass' | wc -l)
-_mstrip=$(printf '%s' "$_mm" | grep -o 'hook-bypass' | wc -l)
-# Names assigned from a command substitution anywhere in the command (`f=$(...)`). The
-# assignment tracker records only values without spaces, so these are kept apart and
-# any target that uses one is refused.
-# shell_word <text> — sets WORD: the text up to the end of its first shell word, as bash splits
-# it: quotes, $(...) nesting and backticks keep spaces and ;&| inside the word.
-shell_word() {
-  local t="$1" i=0 n=${#1} c q="" d=0 bt=0 cap=0
-  WORD=""; WORD_CUT=0
-  # Bounded: past 4096 characters the word is cut short and WORD_CUT set; the caller
-  # treats a cut word as opaque.
-  if (( n > 4096 )); then n=4096; cap=1; fi
-  while (( i < n )); do
-    c="${t:i:1}"
-    if [[ -n "$q" ]]; then
-      [[ "$c" == "$q" ]] && q=""
-      [[ "$q" == '"' && "$c" == '\' ]] && { WORD+="$c"; i=$((i + 1)); c="${t:i:1}"; }
-    elif [[ "$c" == '\' ]]; then WORD+="$c"; i=$((i + 1)); c="${t:i:1}"
-    elif [[ "$c" == "'" || "$c" == '"' ]]; then q="$c"
-    elif [[ "$c" == '`' ]]; then bt=$((1 - bt))
-    elif [[ "$c" == '(' && "${t:i-1:1}" == '$' ]]; then d=$((d + 1))
-    elif [[ "$c" == ')' && "$d" -gt 0 ]]; then d=$((d - 1))
-    elif [[ "$d" == 0 && "$bt" == 0 && "$c" =~ [[:space:]\;\&\|\<\>] ]]; then break
-    fi
-    WORD+="$c"; i=$((i + 1))
-  done
-  # Cut only when the scan ran into the cap without reaching the end of the word.
-  (( cap && i >= n )) && WORD_CUT=1
-  return 0
-}
-
-# Names assigned from a run-time expansion anywhere in the command: f=$(...), f="x $(...)",
-# f=${HOME}$(...), f=$'\x68'.... The assignment tracker below records only values without
-# spaces, so these are kept apart and any target that uses one is refused. A value that is
-# exactly a routine $(mktemp ...) (opaque_subst's exception) and a ${NAME} alone are plain.
-OPAQUE_VARS=""
-_rest="$COMMAND"
-_n=0; _walked=0
-# NAME=, NAME+= and NAME[i]= all set NAME. An append (+=) or an array value `(...)` adds to
-# what the hook cannot know, so either is opaque. A name after "-" is an option
-# (--flag=value), not an assignment.
-while [[ "$_rest" =~ (^|[^A-Za-z0-9_-])([A-Za-z_][A-Za-z0-9_]*)(\[[^]]*\])?(\+?)= ]]; do
-  _name="${BASH_REMATCH[2]}"
-  _app="${BASH_REMATCH[4]}"
-  _rest="${_rest#*"${BASH_REMATCH[0]}"}"
-  # Bounded work: the hook timeout fails OPEN, so a command too large to judge is refused.
-  _n=$((_n + 1))
-  shell_word "$_rest"
-  _walked=$((_walked + ${#WORD}))
-  if (( _n > 1000 || _walked > 65536 )); then
-    echo "BLOCKED: Bash command is too large for protect-sensitive.sh to check (over 1000 assignments or 64 KiB of assigned values). Split it into shorter commands." >&2
-    exit 2
-  fi
-  _v="$WORD"
-  if [[ -n "$_app" || "$_v" == '('* || "$WORD_CUT" == 1 ]]; then OPAQUE_VARS+="$_name"$'\n'; continue; fi
-  [[ "$_v" =~ ^\"(.*)\"$ ]] && _v="${BASH_REMATCH[1]}"
-  [[ "$_v" == '$(mktemp'* ]] && ! opaque_subst "$_v" && [[ "$_v" == *')' && "${_v%)}" != *')'* ]] && continue
-  while [[ "$_v" =~ ^(.*)\$\{[A-Za-z_][A-Za-z0-9_]*\}(.*)$ ]]; do _v="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"; done
-  [[ "$_v" == *'$('* || "$_v" == *'`'* || "$_v" == *"\$'"* || "$_v" == *'$"'* || "$_v" == *'${'* ]] \
-    && OPAQUE_VARS+="$_name"$'\n'
-done
-if [[ "$_mstrip" -gt "$_mraw" ]]; then
-  echo "BLOCKED: Bash command spells the bypass-marker folder ~/.claude/hook-bypass through quotes or expansions. Requires explicit user approval." >&2
-  exit 2
-fi
 COMMAND=$(printf '%s' "$COMMAND" | awk '{
   # Only an ODD trailing run continues the line. A line ending `\\\\` is a literal
   # backslash followed by a real separator, and joining it regardless of parity hid
@@ -395,11 +186,9 @@ RC_DEFAULT=""
 declare -F rc_default_config >/dev/null && RC_DEFAULT=$(rc_default_config "$REPO_ROOT") || RC_DEFAULT=""
 PROTECTED_PATTERNS=$( { [[ -f "$RC_FILE" ]] && jq -r '.hooks.protected_patterns[]? // empty' "$RC_FILE"
   [[ -n "$RC_DEFAULT" ]] && jq -r '.hooks.protected_patterns[]? // empty' <<<"$RC_DEFAULT"; } 2>/dev/null | awk 'NF && !seen[$0]++')
-# The marker folder is always protected, whatever the repository configures: markers are
-# keyed per repository but live in one folder, so an agent in a repository with no patterns
-# could otherwise write a marker that authorizes edits in another. This means the walk below
-# runs on every call, configured or not.
-PROTECTED_PATTERNS=$(printf '%s\n%s\n' "$PROTECTED_PATTERNS" '(^|/)\.claude/hook-bypass(/|$)' | awk 'NF && !seen[$0]++')
+# No patterns means nothing is protected, so skip the walk instead of paying for it
+# on every Bash call. A marker can only widen what is allowed, so it does not matter here.
+[[ -n "$PROTECTED_PATTERNS" ]] || exit 0
 
 # list_descendants <repo-relative-dir> — what a recursive delete of it would take.
 #
@@ -667,7 +456,6 @@ MATCHED_PATTERN=""
 matches_protected() {
   local subject="$1" pattern rc rooted
   MATCHED_PATTERN=""
-  if in_marker_area "$subject"; then MATCHED_PATTERN="the bypass-marker folder ~/.claude/hook-bypass"; return 0; fi
   [[ -n "$PROTECTED_PATTERNS" ]] || return 1
   # Empty when the subject is already absolute, which is the flag the loop reads.
   case "$subject" in
@@ -719,12 +507,6 @@ resolve_and_check() {
     /*) eff="$t" ;;
     *)  eff="${b:+${b%/}/}$t" ;;
   esac
-  # The marker-folder check sees the path BEFORE lexical normalisation: the kernel applies ".."
-  # after a symlink, so tidying the text first can move the path out of the folder.
-  if in_marker_area "$eff"; then
-    echo "BLOCKED: Bash command writes into the bypass-marker folder ~/.claude/hook-bypass: $eff. Requires explicit user approval." >&2
-    exit 2
-  fi
   eff=$(norm_path "$eff")
   marker_allows "$eff" && return 0
   check_or_die "$eff" "Bash command writes security-critical file: $eff"
@@ -1437,10 +1219,7 @@ if [ -z "$FILE_PATH" ] && [ -n "$COMMAND" ]; then
             # a `..` segment is not a scratch path: it is kept and normalised by
             # resolve_and_check, which decides on where it actually lands.
             if ($0 ~ /(^|\/)\.\.(\/|$)/) { print; next }
-            # A scratch target skips the protected patterns, but not the marker-folder
-            # check: a link under /tmp can point into ~/.claude/hook-bypass. It is tagged
-            # with \002 and checked for that alone below.
-            if ($0 ~ /^(\/dev\/|\/tmp\/|\/private\/tmp\/)/) { print "\002" $0; next }
+            if ($0 ~ /^(\/dev\/|\/tmp\/|\/private\/tmp\/)/) next
             print
           }'
       # Write VERBS are anchored to what LEAD left at the start of the segment.
@@ -1864,35 +1643,11 @@ if [ -z "$FILE_PATH" ] && [ -n "$COMMAND" ]; then
         t="${t%\"}"; t="${t#\"}"; t="${t%\'}"; t="${t#\'}"
         t="${t%\)}"; t="${t%\}}"
         [ -z "$t" ] && continue
-        # The marker-folder check sees every target as written, before the expansions below
-        # drop what they cannot resolve; a scratch target (tagged \002) gets only this check.
-        scratch=0
-        [[ "$t" == $'\002'* ]] && { t="${t#$'\002'}"; scratch=1; }
-        # A target the shell still has to expand or unquote may take its text from
-        # anywhere in the command: `$(printf %s ~/.claude/hook-by)pass`.
-        # One that STARTS with a substitution has no known start folder at all, and its
-        # body can hide the path completely (printf escapes, base64): fail closed.
-        opq=1
-        while IFS= read -r ov; do
-          [[ -n "$ov" ]] || continue
-          [[ "$t" =~ \$\{?$ov([^A-Za-z0-9_]|$) ]] && { opq=0; break; }
-        done <<< "$OPAQUE_VARS"
-        if [[ "$t" == *[\*\?\[\{\$\`\'\"\\]* && "$MARKER_MENTION" == 1 ]] || [[ "$opq" == 0 ]] \
-           || opaque_subst "$t" || in_marker_area "$t" "$base"; then
-          echo "BLOCKED: Bash command writes into the bypass-marker folder ~/.claude/hook-bypass: $t. Requires explicit user approval." >&2
-          exit 2
-        fi
-        [[ "$scratch" == 1 ]] && continue
         # A literal assignment earlier in the command names the real path. EVERY value
         # it could hold is checked — the last unconditional one, plus any recorded
         # behind `&&`/`||`, where the tokenizer cannot know whether the branch ran.
         while IFS= read -r tv; do
           [ -z "$tv" ] && continue
-          # A variable set from a substitution earlier in the command: `f=$(...); > $f`.
-          if opaque_subst "$tv"; then
-            echo "BLOCKED: Bash command writes to a path only a command substitution decides: $tv. Requires explicit user approval." >&2
-            exit 2
-          fi
           case "$tv" in
               \$*) continue ;; *) ;;
             esac   # unresolved expansion: nothing to check
@@ -2048,16 +1803,6 @@ if [ -z "$FILE_PATH" ] && [ -n "$COMMAND" ]; then
     # `ln -s TARGET LINK` makes LINK dereference to TARGET, so a later write through
     # LINK reaches the protected file. Recorded as the walk passes it.
     if printf '%s' "$seg" | grep -qE '^[[:space:]]*ln\b[^;&|]*(-[a-zA-Z]*s|--symbolic)'; then
-      # A link to the marker folder, into it, or to a folder above it is a door to it
-      # that does not exist yet when this hook runs: refuse to make one.
-      lnops=$(printf '%s' "$seg" | grep -oE '^[[:space:]]*ln\b[^;&|]*' | tr ' ' '\n' | grep -vE '^-|^ln$|^$' | tr -d "\"'")
-      lnsrc=$(printf '%s\n' "$lnops" | sed -n 1p); lnk=$(printf '%s\n' "$lnops" | sed -n 2p)
-      lnd="${lnk%/*}"; [[ "$lnd" != "$lnk" ]] || lnd=.
-      [[ "$lnd" == /* ]] || lnd="${CWD%/}/$lnd"
-      if [[ -n "$lnsrc" ]] && near_marker_area "$lnsrc" "$lnd" "$CWD"; then
-        echo "BLOCKED: Bash command links to the bypass-marker folder ~/.claude/hook-bypass (or a folder above it): $lnsrc. Requires explicit user approval." >&2
-        exit 2
-      fi
       ALIASES=$(printf '%s\n%s' "$ALIASES" \
         "$(printf '%s' "$seg" | grep -oE '^[[:space:]]*ln\b[^;&|]*' | tr ' ' '\n' \
            | grep -vE '^-|^ln$|^$' | awk 'NR==1{t=$0} NR==2{
@@ -2257,21 +2002,20 @@ fi
 
 # ── Edit|Write mode (the complete path) ──────────────────────────────────────
 [ -z "$FILE_PATH" ] && exit 0
-# The marker folder first: no exemption below may let an agent write its own marker.
-if in_marker_area "$FILE_PATH"; then
-  echo "BLOCKED: Editing the bypass-marker folder ~/.claude/hook-bypass: $FILE_PATH. Requires explicit user approval." >&2
-  exit 2
-fi
 marker_allows "$FILE_PATH" && exit 0
 # Skip non-executable Claude metadata (names may contain security terms) -- judged on where
 # the write lands, so neither ".." nor a symlink under .claude/skills reaches a protected
-# file through it. Only the project's own folders and the user's count.
-abs_path "$FILE_PATH" "${REPO_ROOT:-$PWD}"
-if canonical_path "$ABS"; then
-  meta_c="$CANON"
-  for meta_root in "${REPO_REAL:-}" "${HOME%/}"; do
-    [[ -n "$meta_root" ]] && canonical_path "$meta_root" || continue
-    [[ "$meta_c" =~ ^"$CANON"/\.claude/(agents|skills|rules)/ ]] && exit 0
+# file through it. Only the project's own folders and the user's count. The deepest folder
+# that exists is resolved; the rest (a new skill folder) may not hold "..".
+meta_abs="$FILE_PATH"; [[ "$meta_abs" == /* ]] || meta_abs="${REPO_ROOT:-$PWD}/$meta_abs"
+meta_d="${meta_abs%/*}"; meta_tail="${meta_abs##*/}"
+while [[ -n "$meta_d" && ! -d "$meta_d" && ! -L "$meta_d" ]]; do
+  meta_tail="${meta_d##*/}/$meta_tail"; meta_d="${meta_d%/*}"
+done
+if [[ ! -L "$meta_abs" && "/$meta_tail/" != */../* ]] \
+   && meta_d=$(cd -P -- "${meta_d:-/}" 2>/dev/null && /bin/pwd -P); then
+  for meta_root in "${REPO_REAL:-}" "$(cd -P -- "${HOME%/}" 2>/dev/null && /bin/pwd -P)"; do
+    [[ -n "$meta_root" && "${meta_d%/}/$meta_tail" =~ ^"$meta_root"/\.claude/(agents|skills|rules)/ ]] && exit 0
   done
 fi
 check_or_die "$FILE_PATH" "Editing security-critical file: $FILE_PATH"
