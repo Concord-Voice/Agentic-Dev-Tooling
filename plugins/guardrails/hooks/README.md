@@ -19,11 +19,11 @@ expanded permissions deny/allow list, and optional third-party hook entries.
 | [`auto-format.sh`](auto-format.sh) | PostToolUse(Edit/Write) | After every file edit | Runs the appropriate formatter (prettier, gofmt) on the changed file. |
 | [`destructive-commands.sh`](destructive-commands.sh) | PreToolUse(Bash) | Before every Bash command | Blocks force-push (not `--force-with-lease`), `git reset --hard`, `git clean -f`, recursive `rm`, working-tree `git checkout`/`git restore`, `git branch -D`, `DROP TABLE`, `pkill`, etc. A best-effort regex guard: it covers common forms, not every shell construct, so keep the settings.json deny list too. Needs `perl` (standard on macOS and most Linux images) to read quoted spans; without it the hook blocks every Bash command. See "Scoped bypass channels" below. |
 | [`detect-secrets.sh`](detect-secrets.sh) | UserPromptSubmit | On prompt submit | Scans the submitted prompt for likely secrets (AWS keys, GitHub tokens, PEM blobs, etc.) and blocks submission on a high-confidence match. |
-| [`issue-creation-nudge.sh`](issue-creation-nudge.sh) | UserPromptSubmit | On prompt submit | Nudges toward `/issue-creation` when the user describes new work. |
+| [`issue-creation-nudge.sh`](issue-creation-nudge.sh) | UserPromptSubmit | On prompt submit | When the prompt asks for a new GitHub issue, adds a one-line `additionalContext` that points Claude at `/issue-creation`. |
 | [`protect-applied-migrations.sh`](protect-applied-migrations.sh) | PreToolUse(Edit/Write) | Before editing or overwriting a migration file | Blocks edits to migrations that already shipped to production. Write may create a new migration file, never overwrite one. |
 | [`protect-env-files.sh`](protect-env-files.sh) | PreToolUse(Read/Edit/Write/Bash) | Before reading or editing `.env` files | Hard block on every `.env`, `.env.*` and `*.env` file except `.env.example`, including Bash commands that name one; env files must be edited by the operator on the server, not via agent. |
 | [`protect-sensitive.sh`](protect-sensitive.sh) | PreToolUse(Edit/Write/Bash) | Before editing files matching `PROTECTED_PATTERNS`, including Bash writes (`sed -i`, `tee`, `>` and similar; a denylist, see the file header) | Blocks edits to security-sensitive paths (`/e2ee/`, `/crypto/`, `/auth/`, `/preload/`, `src/main/ipc/`, etc.) unless authorized via marker file. |
-| [`test-reminder.sh`](test-reminder.sh) | PostToolUse(Edit/Write) | After editing a test file | Reminds to run tests. |
+| [`test-reminder.sh`](test-reminder.sh) | PostToolUse(Edit/Write) | After editing a source file | Adds `additionalContext` with the repo's configured domain reminders and, when the expected test file is missing, its path. Silent for test files and skipped extensions. |
 
 ## Scoped bypass channels
 
@@ -89,4 +89,3 @@ Always `chmod +x` to re-enable.
 - [`hooks/hooks.json`](hooks.json) — the same wiring for the marketplace plugin-install route
 - `.claude/rules/plugin-cache-customization.md` — upstream plugin modifications (installed by `install.sh claude`; source under [`docs/rules/`](../../../docs/rules/))
 - [`../../core-lifecycle/agents/`](../../core-lifecycle/agents/) — agent definitions (some agents have hook-bypass needs documented in their frontmatter)
-- Memory `protect_sensitive_hook` — historical context on the marker-file bypass mechanism
