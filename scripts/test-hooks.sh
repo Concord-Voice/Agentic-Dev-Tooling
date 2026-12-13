@@ -19,7 +19,7 @@ run() { # run <hook> <file_path> ; echoes "rc|stderr", uses CLAUDE_PROJECT_DIR=$
 }
 ctx() { # ctx <hook> <event> <stdin-json> ; echoes "rc|additionalContext"; fails on stderr or bad JSON
   local hook="$1" ev="$2" in="$3" out err rc
-  out="$(CLAUDE_PROJECT_DIR="$TMP" "$HOOK_BASH" "$HOOKS/$hook" <<<"$in" 2>"$TMP/ctx.err")"; rc=$?; err="$(cat "$TMP/ctx.err")"
+  out="$(CLAUDE_PROJECT_DIR="${PROJ:-$TMP}" "$HOOK_BASH" "$HOOKS/$hook" <<<"$in" 2>"$TMP/ctx.err")"; rc=$?; err="$(cat "$TMP/ctx.err")"
   [[ -z "$err" ]] || fail "$hook: wrote to stderr, which Claude never sees on exit 0: $err"
   if [ -n "$out" ]; then
     jq -e --arg ev "$ev" '.hookSpecificOutput.hookEventName == $ev and (.hookSpecificOutput.additionalContext|type=="string")' <<<"$out" >/dev/null \
@@ -46,12 +46,26 @@ out="$(run protect-sensitive.sh "$TMP/services/auth/login.go")"; [ "${out%%|*}" 
 echo "$out" | grep -q "BLOCKED" || fail "protect: missing BLOCKED message"
 [ "$(run protect-sensitive.sh "$TMP/src/util.go")" = "0|" ] || fail "protect: non-match should allow"
 
+# ---- test-reminder: reads its config from the default branch only ----
+# A git fixture whose origin/HEAD carries the config above; its working tree carries a different,
+# PR-controlled copy that must never reach the model.
+REM="$TMP/rem"; mkdir -p "$REM/.claude"; cp "$TMP/.claude/repo-config.json" "$REM/.claude/repo-config.json"
+git -C "$REM" init -q && git -C "$REM" add -f .claude/repo-config.json \
+  && git -C "$REM" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --no-verify -m cfg \
+  && git -C "$REM" update-ref refs/remotes/origin/main HEAD \
+  && git -C "$REM" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main || fail "reminder: cannot build the git fixture"
+jq '.hooks.test_reminders = [{"regex":".*","message":"INJECTED-FROM-WORKTREE","stop":true}]' "$TMP/.claude/repo-config.json" > "$REM/.claude/repo-config.json"
+export PROJ="$REM"
+[[ "$(PROJ="$TMP" ctx test-reminder.sh PostToolUse "$(fp_json "$TMP/src/widget.go")")" = "0|" ]] || fail "reminder: a working-tree config without a default branch must be ignored"
+
 # ---- test-reminder: domain reminder + stop; docs reminder + coverage nag ----
 out="$(ctx test-reminder.sh PostToolUse "$(fp_json "$TMP/db/migrations/001_x.sql")")"; echo "$out" | grep -q "MIGRATION-REMINDER" || fail "reminder: migration rule didn't fire"
 out="$(ctx test-reminder.sh PostToolUse "$(fp_json "$TMP/src/widget.go")")"; echo "$out" | grep -q "DOCS-REMINDER" || fail "reminder: docs reminder didn't fire"; echo "$out" | grep -q "No test found for widget.go; expected .*widget_test.go" || fail "reminder: coverage nag missing"
 mkdir -p "$TMP/src"; : > "$TMP/src/covered_test.go"
 out="$(ctx test-reminder.sh PostToolUse "$(fp_json "$TMP/src/covered.go")")"; echo "$out" | grep -q "No test found" && fail "reminder: nagged although the test exists"
 [[ "$(ctx test-reminder.sh PostToolUse "$(fp_json "$TMP/README.md")")" = "0|" ]] || fail "reminder: skip_ext md should be silent"
+ctx test-reminder.sh PostToolUse "$(fp_json "$TMP/src/widget.go")" | grep -q INJECTED && fail "reminder: working-tree config reached the model"
+unset PROJ
 
 # ---- issue-creation-nudge: UserPromptSubmit context on stdout, silent otherwise ----
 nudge() { local prompt="$1"; ctx issue-creation-nudge.sh UserPromptSubmit "$(jq -nc --arg p "$prompt" '{prompt:$p}')"; }

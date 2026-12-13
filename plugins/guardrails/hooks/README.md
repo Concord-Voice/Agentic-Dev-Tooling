@@ -23,7 +23,7 @@ expanded permissions deny/allow list, and optional third-party hook entries.
 | [`protect-applied-migrations.sh`](protect-applied-migrations.sh) | PreToolUse(Edit/Write) | Before editing or overwriting a migration file | Blocks edits to migrations that already shipped to production. Write may create a new migration file, never overwrite one. |
 | [`protect-env-files.sh`](protect-env-files.sh) | PreToolUse(Read/Edit/Write/Bash) | Before reading or editing `.env` files | Hard block on every `.env`, `.env.*` and `*.env` file except `.env.example`, including Bash commands that name one; env files must be edited by the operator on the server, not via agent. |
 | [`protect-sensitive.sh`](protect-sensitive.sh) | PreToolUse(Edit/Write/Bash) | Before editing files matching `PROTECTED_PATTERNS`, including Bash writes (`sed -i`, `tee`, `>` and similar; a denylist, see the file header) | Blocks edits to security-sensitive paths (`/e2ee/`, `/crypto/`, `/auth/`, `/preload/`, `src/main/ipc/`, etc.) unless authorized via marker file. |
-| [`test-reminder.sh`](test-reminder.sh) | PostToolUse(Edit/Write) | After editing a source file | Adds `additionalContext` with the repo's configured domain reminders and, when the expected test file is missing, its path. Silent for test files and skipped extensions. |
+| [`test-reminder.sh`](test-reminder.sh) | PostToolUse(Edit/Write) | After editing a source file | Adds `additionalContext` with the repo's configured domain reminders and, when the expected test file is missing, its path. It reads `.claude/repo-config.json` from the default branch (`origin/HEAD`) only, because a PR checkout controls its working-tree copy and this text reaches the model. Silent for test files and skipped extensions. |
 
 ## Scoped bypass channels
 
