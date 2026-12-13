@@ -83,7 +83,7 @@ class SessionTest(unittest.TestCase):
 
     def check(self, states):
         with patch.dict(GLOBALS, control=Mock(side_effect=states)):
-            LAUNCH["preflight"](None, "architect", self.server)
+            LAUNCH["preflight"](None, "architect", self.server, "opus")
 
     def test_exact_same_session_inventory(self):
         self.check([self.init, {"mcpServers": [{**self.status, "status": "pending"}]},
@@ -167,7 +167,7 @@ class SessionTest(unittest.TestCase):
 
     def test_unready_session_never_reads_brief(self):
         proc = Mock()
-        with patch.dict(GLOBALS, prepare_snapshot=Mock(), command=Mock(return_value=["claude"]),
+        with patch.dict(GLOBALS, prepare_snapshot=Mock(), command=Mock(return_value=["claude", "--model", "opus"]),
                         preflight=Mock(side_effect=RuntimeError("unready")), design=Mock()), \
              patch("subprocess.Popen", return_value=proc), patch("os.killpg"):
             with self.assertRaisesRegex(RuntimeError, "unready"):
