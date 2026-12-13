@@ -126,9 +126,18 @@ REPO_ROOT="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || 
 REPO_REAL=""
 [ -n "$REPO_ROOT" ] && REPO_REAL=$(cd "$REPO_ROOT" 2>/dev/null && pwd -P)
 RC_FILE="${REPO_ROOT:+$REPO_ROOT/}.claude/repo-config.json"; [ -f "$RC_FILE" ] || RC_FILE=".claude/repo-config.json"
+# Protected patterns are the UNION of the working-tree and default-branch configs: a pull
+# request can add protection in its own checkout but cannot remove what the default branch
+# protects. Without the helper or a default branch, the working tree alone applies.
+# shellcheck source=default-branch-config.sh
+. "$(dirname "$0")/default-branch-config.sh" 2>/dev/null
+RC_DEFAULT=""
+declare -F rc_default_config >/dev/null && RC_DEFAULT=$(rc_default_config "$REPO_ROOT") || RC_DEFAULT=""
+PROTECTED_PATTERNS=$( { [ -f "$RC_FILE" ] && jq -r '.hooks.protected_patterns[]? // empty' "$RC_FILE"
+  [ -n "$RC_DEFAULT" ] && jq -r '.hooks.protected_patterns[]? // empty' <<<"$RC_DEFAULT"; } 2>/dev/null | awk 'NF && !seen[$0]++')
 # No patterns means nothing is protected, so skip the walk instead of paying for it
 # on every Bash call. A marker can only widen what is allowed, so it does not matter here.
-[[ -n "$(jq -r '.hooks.protected_patterns[]? // empty' "$RC_FILE" 2>/dev/null)" ]] || exit 0
+[[ -n "$PROTECTED_PATTERNS" ]] || exit 0
 
 # list_descendants <repo-relative-dir> — what a recursive delete of it would take.
 #
@@ -362,6 +371,9 @@ marker_allows() {
   marker="${REPO_ROOT:+$REPO_ROOT/}.claude/state/hook-bypass/${branch_safe}.txt"
   [ -f "$marker" ] && [ ! -L "$marker" ] \
     && [ "$(wc -c < "$marker" 2>/dev/null || echo 0)" -le 16384 ] || return 1
+  # A bypass is the developer's local state. A tracked marker came from a commit, possibly a
+  # pull request's, so it authorizes nothing.
+  [ -n "$REPO_ROOT" ] && git -C "$REPO_ROOT" ls-files --error-unmatch -- "$marker" >/dev/null 2>&1 && return 1
   rel="$target"
   [ -n "$REPO_ROOT" ] && [[ "$target" = "$REPO_ROOT"/* ]] && rel="${target#"$REPO_ROOT"/}"
   while IFS= read -r ap || [ -n "$ap" ]; do
@@ -401,7 +413,7 @@ MATCHED_PATTERN=""
 matches_protected() {
   local subject="$1" pattern rc rooted
   MATCHED_PATTERN=""
-  [ -f "$RC_FILE" ] || return 1
+  [ -n "$PROTECTED_PATTERNS" ] || return 1
   # Empty when the subject is already absolute, which is the flag the loop reads.
   case "$subject" in
       /*) rooted="" ;; *) rooted="/$subject" ;;
@@ -419,7 +431,7 @@ matches_protected() {
     elif [ "$rc" -eq 0 ]; then
       MATCHED_PATTERN="$pattern"; return 0
     fi
-  done < <(jq -r '.hooks.protected_patterns[]? // empty' "$RC_FILE" 2>/dev/null)
+  done <<< "$PROTECTED_PATTERNS"
   return 1
 }
 
@@ -934,7 +946,7 @@ if [ -z "$FILE_PATH" ] && [ -n "$COMMAND" ]; then
     | grep -vE "^[[:space:]]*${GIT_GLOBAL}clean([[:space:]]+-[^[:space:]]*)*[[:space:]]+-[a-zA-Z]*n" \
     | grep -vE '^[[:space:]]*unzip[^;&|]*[[:space:]]-[a-zA-Z]*[ltvzpc]' \
     | grep -vE '^[[:space:]]*(tar|bsdtar|gtar)[^;&|]*([[:space:]]-[a-zA-Z]*O|[[:space:]]--to-stdout)' || true)
-  if [ -n "$(jq -r '.hooks.protected_patterns[]? // empty' "$RC_FILE" 2>/dev/null)" ] \
+  if [ -n "$PROTECTED_PATTERNS" ] \
      && { printf '%s' "$OPAQUE" | grep -qE "^[[:space:]]*${GIT_GLOBAL}(apply|am)([[:space:]]|$)|^[[:space:]]*${GIT_GLOBAL}stash[[:space:]]+(apply|pop)([[:space:]]|$)|^[[:space:]]*patch([[:space:]]|$)|^[[:space:]]*${GIT_GLOBAL}clean([[:space:]]+-[^[:space:]]+)*[[:space:]]+(-[^[:space:]-]*f[^[:space:]]*|--force)([[:space:]]+-[^[:space:]]+)*[[:space:]]*\$" \
      || printf '%s' "$OPAQUE" | grep -qE "^[[:space:]]*(tar|bsdtar|gtar)([[:space:]]+-[^[:space:]]*)*[[:space:]]+(-[a-zA-Z]*x|--extract|--get)|^[[:space:]]*(tar|bsdtar|gtar)[[:space:]]+-?[a-zA-Z]*x[a-zA-Z]*([[:space:]]|\$)|^[[:space:]]*unzip([[:space:]]|\$)" \
      || printf '%s' "$OPAQUE" | grep -qE "^[[:space:]]*${GIT_GLOBAL}(restore|checkout)([[:space:]][^;&|]*)?(stash@\{|refs/stash([^/A-Za-z0-9_-]|\$))" \

@@ -227,6 +227,11 @@ JSON
   echo "../../../etc/passwd" > ".claude/state/hook-bypass/feature__test.txt"
   rc=0; CLAUDE_PROJECT_DIR="$GTMP" "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/services/auth/login.go")" >/dev/null 2>&1 || rc=$?
   [ "$rc" = "2" ] || exit 34
+  # (e) A tracked marker came from a commit (possibly a pull request's) and authorizes nothing.
+  echo "services/auth/login.go" > ".claude/state/hook-bypass/feature__test.txt"
+  git add -f ".claude/state/hook-bypass/feature__test.txt" || exit 99
+  rc=0; CLAUDE_PROJECT_DIR="$GTMP" "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/services/auth/login.go")" >/dev/null 2>&1 || rc=$?
+  [ "$rc" = "2" ] || exit 36
 )
 mrc=$?; rm -rf "$GTMP"
 case "$mrc" in
@@ -236,6 +241,7 @@ case "$mrc" in
   33) fail "marker: symlinked marker must be ignored (file BLOCKED)" ;;
   34) fail "marker: '..' traversal entry must be rejected (file BLOCKED)" ;;
   35) fail "marker: ALLOWED bypass log must name the marker file (feature__test.txt), not just the branch" ;;
+  36) fail "marker: a tracked marker must be ignored (file BLOCKED)" ;;
   *) fail "marker: unexpected failure ($mrc)" ;;
 esac
 
@@ -274,6 +280,35 @@ wrun() { local path="$1" rc=0; jq -cn --arg p "$path" '{tool_name:"Write",tool_i
 mkdir -p "$TMP/migrations"; : > "$TMP/migrations/000001_init.up.sql"
 [[ "$(wrun "$TMP/migrations/000001_init.up.sql")" = "2" ]] || fail "migrations: Write over an existing migration must BLOCK"
 [[ "$(wrun "$TMP/migrations/000002_next.up.sql")" = "0" ]] || fail "migrations: Write of a new migration should allow"
+
+# ---- Default-branch trust: resolution order, and guards a pull request cannot weaken ----
+DB="$TMP/default-branch"; mkdir -p "$DB/.claude" "$DB/db/migrations" "$DB/services/auth"
+g() { git -C "$DB" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
+cat > "$DB/.claude/repo-config.json" <<'JSON'
+{ "hooks": { "protected_patterns": ["/auth/"] }, "migrations": { "dir": "db/migrations/" } }
+JSON
+: > "$DB/db/migrations/000001_init.up.sql"
+{ g init -q && g add -f .claude/repo-config.json db/migrations && g commit -q --no-verify -m base; } \
+  || fail "default branch: cannot build the git fixture"
+dbref() { ( . "$HOOKS/default-branch-config.sh" && rc_default_ref "$DB" ); }
+[[ -z "$(dbref)" ]] || fail "default branch: no remote-tracking ref must resolve to nothing"
+g update-ref refs/remotes/origin/master HEAD
+[[ "$(dbref)" == refs/remotes/origin/master ]] || fail "default branch: origin/master is the last fallback"
+g update-ref refs/remotes/origin/main HEAD
+[[ "$(dbref)" == refs/remotes/origin/main ]] || fail "default branch: origin/main comes before origin/master"
+g update-ref refs/remotes/origin/trunk HEAD && g config init.defaultBranch trunk
+[[ "$(dbref)" == refs/remotes/origin/trunk ]] || fail "default branch: init.defaultBranch comes before main"
+g symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+[[ "$(dbref)" == refs/remotes/origin/main ]] || fail "default branch: origin/HEAD comes first"
+( . "$HOOKS/default-branch-config.sh" && rc_default_config "$DB/services" >/dev/null ) \
+  && fail "default branch: a subdirectory must not count as the trusted root"
+# The working tree drops the pattern and repoints the migrations dir; the default branch still guards both.
+echo '{ "hooks": { "protected_patterns": [] }, "migrations": { "dir": "elsewhere/" } }' > "$DB/.claude/repo-config.json"
+rc=0; CLAUDE_PROJECT_DIR="$DB" "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$DB/services/auth/login.go")" >/dev/null 2>&1 || rc=$?
+[[ "$rc" = 2 ]] || fail "protect: a working-tree config must not remove a default-branch pattern (rc $rc)"
+rc=0; CLAUDE_PROJECT_DIR="$DB" "$HOOK_BASH" "$HOOKS/protect-applied-migrations.sh" \
+  <<<"$(jq -nc --arg p "$DB/db/migrations/000001_init.up.sql" '{tool_name:"Edit",tool_input:{file_path:$p}}')" >/dev/null 2>&1 || rc=$?
+[[ "$rc" = 2 ]] || fail "migrations: a working-tree config must not unprotect the default branch's migrations dir (rc $rc)"
 
 # Bot-PR review coverage: a review on an older SHA must never count.
 bash "$HERE/../plugins/core-lifecycle/skills/enhanced-pr-review/test-review-coverage.sh" \

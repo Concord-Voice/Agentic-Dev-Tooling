@@ -23,7 +23,18 @@ expanded permissions deny/allow list, and optional third-party hook entries.
 | [`protect-applied-migrations.sh`](protect-applied-migrations.sh) | PreToolUse(Edit/Write) | Before editing or overwriting a migration file | Blocks edits to migrations that already shipped to production. Write may create a new migration file, never overwrite one. |
 | [`protect-env-files.sh`](protect-env-files.sh) | PreToolUse(Read/Edit/Write/Bash) | Before reading or editing `.env` files | Hard block on every `.env`, `.env.*` and `*.env` file except `.env.example`, including Bash commands that name one; env files must be edited by the operator on the server, not via agent. |
 | [`protect-sensitive.sh`](protect-sensitive.sh) | PreToolUse(Edit/Write/Bash) | Before editing files matching `PROTECTED_PATTERNS`, including Bash writes (`sed -i`, `tee`, `>` and similar; a denylist, see the file header) | Blocks edits to security-sensitive paths (`/e2ee/`, `/crypto/`, `/auth/`, `/preload/`, `src/main/ipc/`, etc.) unless authorized via marker file. |
-| [`test-reminder.sh`](test-reminder.sh) | PostToolUse(Edit/Write) | After editing a source file | Adds `additionalContext` with the repo's configured domain reminders and, when the expected test file is missing, its path. It reads `.claude/repo-config.json` from the default branch (`origin/HEAD`) only, because a PR checkout controls its working-tree copy and this text reaches the model. Silent for test files and skipped extensions. |
+| [`test-reminder.sh`](test-reminder.sh) | PostToolUse(Edit/Write) | After editing a source file | Adds `additionalContext` with the repo's configured domain reminders and, when the expected test file is missing, its path. It reads `.claude/repo-config.json` from the default branch only, because a PR checkout controls its working-tree copy and this text reaches the model. Silent for test files and skipped extensions. |
+
+## Configuration a pull request cannot weaken
+
+A pull-request checkout controls its own `.claude/repo-config.json`. The hooks treat that copy by what it can do:
+
+- `test-reminder.sh` passes config text to the model, so it reads only the default branch's copy.
+- `protect-sensitive.sh` protects the union of the working-tree and default-branch `protected_patterns`. A PR can add a pattern, not remove one.
+- `protect-applied-migrations.sh` protects the migrations directory named by the working tree and the one named by the default branch.
+- `issue-creation-nudge.sh` reads no configuration. Its context is one fixed sentence, and its only input is the user's own prompt.
+
+[`default-branch-config.sh`](default-branch-config.sh) finds the default branch offline, first match wins: `refs/remotes/origin/HEAD`, then `init.defaultBranch` with an existing `origin/<name>`, then `origin/main`, then `origin/master`. It is sourced, not wired as a hook. The project root must be its own git toplevel. When nothing resolves, the reminder hook stays silent and the two guards use the working tree alone.
 
 ## Scoped bypass channels
 
@@ -51,7 +62,7 @@ The hook string-matches the prefix in the command text (NOT the inherited env va
 
 ### `protect-sensitive.sh` — marker file
 
-**Mechanism.** Write a list of authorized file paths to `.claude/state/hook-bypass/<sanitized-branch>.txt`. The hook reads the file and allows edits to listed paths. Write the marker yourself, in your own terminal: when `protected_patterns` lists `.claude/state/hook-bypass/` (as the example config does), the agent cannot create or change it, which is the point.
+**Mechanism.** Write a list of authorized file paths to `.claude/state/hook-bypass/<sanitized-branch>.txt`. The hook reads the file and allows edits to listed paths. A tracked marker authorizes nothing: it came from a commit, possibly a pull request's, not from the developer. Write the marker yourself, in your own terminal: when `protected_patterns` lists `.claude/state/hook-bypass/` (as the example config does), the agent cannot create or change it, which is the point.
 
 **Use case.** When a spec or plan deliberately edits a security-sensitive file (e.g., a key-rotation feature that touches `/e2ee/`), the brainstorming and writing-plans skills prompt the developer to authorize the bypass once for the branch.
 
