@@ -287,8 +287,12 @@ JSON
   [[ "$(psrc)" == 0 ]] || exit 46
   # (j) The marker folder is protected even when the repository configures no patterns.
   printf '{}' > .claude/repo-config.json
-  for w in "$MARKER" "$HT/.claude/skills/../hook-bypass/k/b.txt"; do
+  relm=$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$HT/.claude/skills/../hook-bypass/k/b.txt" "$(pwd -P)") || exit 99
+  for w in "$MARKER" "$HT/.claude/skills/../hook-bypass/k/b.txt" "$relm"; do
     rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$w")" >/dev/null 2>&1 || rc=$?
+    [[ "$rc" == 2 ]] || exit 45
+    rc=0; jq -cn --arg p "$w" '{tool_name:"Edit",tool_input:{file_path:$p,old_string:"a",new_string:"b"}}' \
+      | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
     [[ "$rc" == 2 ]] || exit 45
   done
   rc=0; jq -cn --arg c 'echo x > ~/.claude/hook-bypass/k/feature__test.txt' "$BASH_INPUT" \
@@ -344,6 +348,18 @@ JSON
   rc=0; jq -cn --arg c "echo x > /tmp/plain-scratch.txt" "$BASH_INPUT" \
     | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
   [[ "$rc" == 0 ]] || exit 45
+  # Bounds. A value longer than the 4096-character scan is opaque however its quotes pad it,
+  # options (--flag=value) are not assignments, and past 1000 assignments the command is
+  # refused rather than left to a hook timeout, which fails open.
+  pad=$(printf "''%.0s" $(seq 2100))
+  for c in "f=$pad\$(printf ~/.claude/hook-by; printf pass); echo x > \$f/k" \
+           "$(for i in $(seq 1001); do printf 'v%s=x; ' "$i"; done)echo ok"; do
+    rc=0; jq -cn --arg c "$c" "$BASH_INPUT" | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
+    [[ "$rc" == 2 ]] || exit 47
+  done
+  c="printf x $(for i in $(seq 300); do printf -- '--opt%s=y ' "$i"; done)> /tmp/opts.txt"
+  rc=0; jq -cn --arg c "$c" "$BASH_INPUT" | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
+  [[ "$rc" == 0 ]] || exit 47
   # (h) The example config's tooling pattern stops an agent from writing a home marker.
   jq '{hooks:{protected_patterns:.hooks.protected_patterns}}' "$HERE/../config/repo-config.example.json" > .claude/repo-config.json || exit 99
   rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$MARKER")" >/dev/null 2>&1 || rc=$?
@@ -362,6 +378,7 @@ case "$mrc" in
   38) fail "marker: a marker inside the repository must allow nothing (file BLOCKED)" ;;
   44) fail "marker: repo and branch keys must be one-to-one" ;;
   46) fail "marker: only exact on-disk folder and file names may authorize" ;;
+  47) fail "marker: cut words are opaque, options are not assignments, and oversize commands are refused" ;;
   45) fail "marker: the marker folder must be protected, in every spelling, even with no configured patterns" ;;
   43) fail "marker: the example tooling pattern must block writing a home marker" ;;
   42) fail "marker: --marker-path must print \$HOME/.claude/hook-bypass/<repo-key>/<branch-key>.txt" ;;

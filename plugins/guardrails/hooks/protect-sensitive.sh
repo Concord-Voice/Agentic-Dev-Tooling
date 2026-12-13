@@ -312,10 +312,11 @@ _mstrip=$(printf '%s' "$_mm" | grep -o 'hook-bypass' | wc -l)
 # shell_word <text> — sets WORD: the text up to the end of its first shell word, as bash splits
 # it: quotes, $(...) nesting and backticks keep spaces and ;&| inside the word.
 shell_word() {
-  local t="$1" i=0 n=${#1} c q="" d=0 bt=0
-  WORD=""
-  # Bounded: past 4096 characters the word is cut short; the caller treats it as opaque.
-  (( n > 4096 )) && n=4096
+  local t="$1" i=0 n=${#1} c q="" d=0 bt=0 cap=0
+  WORD=""; WORD_CUT=0
+  # Bounded: past 4096 characters the word is cut short and WORD_CUT set; the caller
+  # treats a cut word as opaque.
+  if (( n > 4096 )); then n=4096; cap=1; fi
   while (( i < n )); do
     c="${t:i:1}"
     if [[ -n "$q" ]]; then
@@ -330,6 +331,9 @@ shell_word() {
     fi
     WORD+="$c"; i=$((i + 1))
   done
+  # Cut only when the scan ran into the cap without reaching the end of the word.
+  (( cap && i >= n )) && WORD_CUT=1
+  return 0
 }
 
 # Names assigned from a run-time expansion anywhere in the command: f=$(...), f="x $(...)",
@@ -338,22 +342,24 @@ shell_word() {
 # exactly a routine $(mktemp ...) (opaque_subst's exception) and a ${NAME} alone are plain.
 OPAQUE_VARS=""
 _rest="$COMMAND"
-_n=0
+_n=0; _walked=0
 # NAME=, NAME+= and NAME[i]= all set NAME. An append (+=) or an array value `(...)` adds to
-# what the hook cannot know, so either is opaque.
-while [[ "$_rest" =~ (^|[^A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)(\[[^]]*\])?(\+?)= ]]; do
+# what the hook cannot know, so either is opaque. A name after "-" is an option
+# (--flag=value), not an assignment.
+while [[ "$_rest" =~ (^|[^A-Za-z0-9_-])([A-Za-z_][A-Za-z0-9_]*)(\[[^]]*\])?(\+?)= ]]; do
   _name="${BASH_REMATCH[2]}"
   _app="${BASH_REMATCH[4]}"
   _rest="${_rest#*"${BASH_REMATCH[0]}"}"
   # Bounded work: the hook timeout fails OPEN, so a command too large to judge is refused.
   _n=$((_n + 1))
-  if (( _n > 200 )); then
-    echo "BLOCKED: Bash command has too many assignments for protect-sensitive.sh to check. Split it into shorter commands." >&2
+  shell_word "$_rest"
+  _walked=$((_walked + ${#WORD}))
+  if (( _n > 1000 || _walked > 65536 )); then
+    echo "BLOCKED: Bash command is too large for protect-sensitive.sh to check (over 1000 assignments or 64 KiB of assigned values). Split it into shorter commands." >&2
     exit 2
   fi
-  shell_word "$_rest"
   _v="$WORD"
-  if [[ -n "$_app" || "$_v" == '('* || "${#WORD}" -ge 4096 ]]; then OPAQUE_VARS+="$_name"$'\n'; continue; fi
+  if [[ -n "$_app" || "$_v" == '('* || "$WORD_CUT" == 1 ]]; then OPAQUE_VARS+="$_name"$'\n'; continue; fi
   [[ "$_v" =~ ^\"(.*)\"$ ]] && _v="${BASH_REMATCH[1]}"
   [[ "$_v" == '$(mktemp'* ]] && ! opaque_subst "$_v" && [[ "$_v" == *')' && "${_v%)}" != *')'* ]] && continue
   while [[ "$_v" =~ ^(.*)\$\{[A-Za-z_][A-Za-z0-9_]*\}(.*)$ ]]; do _v="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"; done
