@@ -9,6 +9,7 @@ HOOKS="$(cd "$HOOKS_DIR" 2>/dev/null && pwd)"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 # Run hooks with the interpreter their shebang names (bash 3.2 on macOS), not the PATH bash.
 HOOK_BASH=/bin/bash; [[ -x "$HOOK_BASH" ]] || HOOK_BASH=bash
+BASH_INPUT='{tool_name:"Bash",tool_input:{command:$c}}'   # jq filter: a Bash tool call for --arg c
 fp_json() { local p=$1; jq -nc --arg p "$p" '{tool_input:{file_path:$p}}'; }   # file_path-only hook input
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/.claude"
@@ -279,7 +280,7 @@ JSON
   printf '{}' > .claude/repo-config.json
   rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$MARKER")" >/dev/null 2>&1 || rc=$?
   [[ "$rc" == 2 ]] || exit 45
-  rc=0; jq -cn --arg c 'echo x > ~/.claude/hook-bypass/k/feature__test.txt' '{tool_name:"Bash",tool_input:{command:$c}}' \
+  rc=0; jq -cn --arg c 'echo x > ~/.claude/hook-bypass/k/feature__test.txt' "$BASH_INPUT" \
     | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
   [[ "$rc" == 2 ]] || exit 45
   # Other spellings of the folder: letter case, "//", "..", and a symlink under /tmp, which
@@ -293,12 +294,12 @@ JSON
            "$LNK/l2/../hook-bypass/k/b.txt" "$LNK/f"; do
     rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$w")" >/dev/null 2>&1 || rc=$?
     [[ "$rc" == 2 ]] || { rm -f "$LNK/l" "$LNK/l2" "$LNK/f"; rmdir "$LNK"; exit 45; }
-    rc=0; jq -cn --arg c "echo x > $w" '{tool_name:"Bash",tool_input:{command:$c}}' \
+    rc=0; jq -cn --arg c "echo x > $w" "$BASH_INPUT" \
       | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
     [[ "$rc" == 2 ]] || { rm -f "$LNK/l" "$LNK/l2" "$LNK/f"; rmdir "$LNK"; exit 45; }
   done
   # A relative operand from the session's directory, through a symlink.
-  rc=0; jq -cn --arg c "echo x > l/k/b.txt" '{tool_name:"Bash",tool_input:{command:$c}}' \
+  rc=0; jq -cn --arg c "echo x > l/k/b.txt" "$BASH_INPUT" \
     | (cd "$LNK" && "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1) || rc=$?
   rm -f "$LNK/l" "$LNK/l2" "$LNK/f"; rmdir "$LNK"
   [[ "$rc" == 2 ]] || exit 45
@@ -312,17 +313,17 @@ JSON
            'f=$(printf %s ~/.cl; printf aude/h; printf ook-bypass); echo x > $f/k/b.txt' \
            'ln -s ~/.claude/hook-bypass /tmp/ml && echo x > /tmp/ml/k/b.txt' \
            'ln -s ~/.claude /tmp/mc && echo x > /tmp/mc/hook-by*/k/b.txt'; do
-    rc=0; jq -cn --arg c "$c" '{tool_name:"Bash",tool_input:{command:$c}}' \
+    rc=0; jq -cn --arg c "$c" "$BASH_INPUT" \
       | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
     [[ "$rc" == 2 ]] || exit 45
   done
   for c in 'ln -s src/a.go /tmp/ml' 'echo x > src/*.go' 'echo x > src/{a,b}.go' 'echo x > out-$(date +%s).log' 'echo x > $(mktemp)' 'f=$(mktemp); echo x > "$f"' \
            'grep hook-bypass README.md > notes.txt' "echo x > 'out file.txt'"; do
-    rc=0; jq -cn --arg c "$c" '{tool_name:"Bash",tool_input:{command:$c}}' \
+    rc=0; jq -cn --arg c "$c" "$BASH_INPUT" \
       | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
     [[ "$rc" == 0 ]] || exit 45
   done
-  rc=0; jq -cn --arg c "echo x > /tmp/plain-scratch.txt" '{tool_name:"Bash",tool_input:{command:$c}}' \
+  rc=0; jq -cn --arg c "echo x > /tmp/plain-scratch.txt" "$BASH_INPUT" \
     | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
   [[ "$rc" == 0 ]] || exit 45
   # (h) The example config's tooling pattern stops an agent from writing a home marker.
@@ -352,7 +353,7 @@ esac
 # ---- protect-sensitive: Bash writes are guarded too (follow-up 27) ----
 cmdrun() { # cmdrun <hook> <command> ; echoes rc
   local hook="$1" cmd="$2" rc=0
-  jq -cn --arg c "$cmd" '{tool_name:"Bash",tool_input:{command:$c}}' | CLAUDE_PROJECT_DIR="$TMP" "$HOOK_BASH" "$HOOKS/$hook" >/dev/null 2>&1 || rc=$?
+  jq -cn --arg c "$cmd" "$BASH_INPUT" | CLAUDE_PROJECT_DIR="$TMP" "$HOOK_BASH" "$HOOKS/$hook" >/dev/null 2>&1 || rc=$?
   echo "$rc"
 }
 cat > "$TMP/.claude/repo-config.json" <<'JSON'
