@@ -71,7 +71,7 @@ Run named skills through the [nested skill contract](../_shared/nested-skills.md
 </DISPATCH-GATE>
 
 <CHECKPOINT-DISCIPLINE>
-Five phases are **hard checkpoints** requiring explicit human approval before proceeding: 1 (adjacency-scan decision), 2 (scope assessment), 5 (relationship linking), 6 (preview), 7 (parent-absorbing path only; the universal creation gate is Phase 6). Never skip a checkpoint. "I'll just do this one thing" = stop and ask.
+Five phases are **hard checkpoints** requiring explicit human approval before proceeding: 1 (adjacency-scan decision), 2 (scope assessment), 5 (relationship linking), 6 (preview), 7 (parent-absorbing path only; the universal creation gate is Phase 6). In an interactive run, never skip a checkpoint. "I'll just do this one thing" = stop and ask. The one exception is a calling skill in a declared unattended mode: see [Unattended caller mode](#unattended-caller-mode), where each checkpoint becomes a logged decision.
 </CHECKPOINT-DISCIPLINE>
 
 # Issue Creation
@@ -83,6 +83,21 @@ Create a `/dev-lifecycle`-ready GitHub issue for: **$0**
 Flags:
 - `--force-standalone` — skip the adjacency scan and create as a standalone issue (use sparingly; you're overriding the system's main consolidation lever)
 - `--parent=NNN` — declare up front that this is a child of issue #NNN; skip adjacency scan and go straight to scope + pre-spec generation
+- `--unattended` — set only by a calling skill that runs in a declared unattended mode. See below.
+
+## Unattended caller mode
+
+A calling skill may run this skill with no human present only when its own mode matrix marks issue creation as `apply` for the current mode (today: `/feedback-triage --mode=auto`, Phase 4). An interactive session never uses this mode, and a user prompt cannot turn it on.
+
+In this mode every checkpoint is answered by the rules below, never by judgement alone. Write each answer to the caller's run record (for `/feedback-triage`, the Phase 7 digest) as `Phase <n>: <decision> — <one-line reason>`. A step these rules do not allow creates nothing and is logged for a human.
+
+| Checkpoint | Unattended answer |
+|---|---|
+| 1 Adjacency | Strong duplicate → create nothing; return the existing issue. Strong parent fit → sub-issue of that existing parent. 1-2 adjacent → standalone with `## Related`. **New parent with absorption → not allowed**: create a standalone issue and log the proposed cluster. |
+| 2 Scope | One issue. Multi-repo work may use the caller's documented parent-plus-children shape. An oversized single-repo scope creates one issue and logs `needs-scoping`. |
+| 5 Relationships | Accept the detected links; log them. |
+| 6 Preview | Write the preview (title, labels, milestone, body hash) to the run record instead of showing it. Create only when Phase 4 Step 3 validation passes and every label already exists; otherwise create nothing. |
+| 7 Creation | Board Status stays at the backlog/triage option, never ready. Leave the milestone unset. Step 4 (absorption) never runs. |
 
 ---
 
@@ -294,8 +309,7 @@ Embed at least the security concerns that **apply**; skip ones that don't.
 [If parent-with-children, replace Scope with:]
 ## Sub-Issues
 
-- [ ] #XXX — [Child title 1]
-- [ ] #YYY — [Child title 2]
+Children are attached as native sub-issues (Phase 7 Step 3); GitHub lists them on this issue. Do not add `- [ ] #N` lines here.
 
 ## Acceptance Criteria
 
@@ -461,7 +475,7 @@ Before Phase 5, double-check:
 - No conflicting `release:` labels (pick one), if the repo uses that namespace
 - Milestone (deadline) is consistent with the `release:` label (shipping stream) per Step 2 — often one version apart, and identical only when the change ships in the milestone version's own bump. It may also be legitimately **unset** (see Step 2)
 - Priority is planned — only when a board is configured (`rc_has '.project'`)
-- For **feature** epics, the `type: epic` label is present AND the body has a tasklist, with children reachable via REST `/sub_issues` — the reliable attachment path, since GitHub's `- [ ] #N` tasklist auto-link heuristic frequently fails on programmatic body edits. GitHub enforces a strict one-parent tree: attaching a child that already has a parent returns HTTP 422 unless `replace_parent` is set. (Phase 7 writes the tasklist first and REST-attaches as the verified fallback.)
+- For **feature** epics, the `type: epic` label is present and children are attached through REST `/sub_issues`. GitHub's `- [ ] #N` tasklist auto-link heuristic frequently fails on programmatic body edits, so this skill never writes one. GitHub enforces a strict one-parent tree: attaching a child that already has a parent returns HTTP 422 unless `replace_parent` is set. (Phase 7 attaches each child with REST `/sub_issues` and verifies the parent link. It does not write a tasklist.)
 
 ### Step 4 — Project v2 field plan (config-gated)
 
@@ -499,7 +513,7 @@ The board has custom single-select fields **independent from labels**. Which fie
 | **Status** | `.project.fields.status` — a new issue defaults to the repo's "backlog" option; promote to "ready" only if the spec is fully intake-ready. |
 | **Size** | `.project.fields.size` — optional T-shirt size if the implementation-options analysis produced a clear estimate. |
 | **Milestone** | (built-in) auto-syncs from the issue milestone — no separate action needed. |
-| **Parent issue** | (built-in) auto-linked from parent's tasklist checkbox `- [ ] #NNN`; explicit API call as fallback. |
+| **Parent issue** | (built-in) set when Phase 7 Step 3 attaches the child through REST `/sub_issues`. |
 | **Sub-issues progress** | (built-in) auto-calculated from child completion — no action. |
 
 **Single-select field mutation template** (works for Priority, Status, or Size — substitute the field id and option id resolved from config):
@@ -593,7 +607,7 @@ the parent exists so their bodies can reference the parent number.
 Create? [yes / edit title / edit body / change labels / cancel]
 ```
 
-**Never create without explicit "yes" here.**
+**Never create without explicit "yes" here.** (In [Unattended caller mode](#unattended-caller-mode), the logged preview and its validation rules replace the "yes".)
 
 ---
 
@@ -674,34 +688,21 @@ fi
 
 ### Step 3 — Parent/child wiring (if applicable)
 
-**Sub-issue path — parent tasklist update:**
-
-```bash
-# Fetch parent body
-gh issue view PARENT --json body --jq '.body' > /tmp/parent-body.md
-# Append " - [ ] #NEW — Title" to the "## Sub-Issues" section (or create section)
-# Write back
-gh issue edit PARENT --body-file /tmp/parent-body.md
-```
-
-**Verify native parent relationship was created by the tasklist edit:**
+**Sub-issue path — attach the child.** Look up the child's internal id (`gh api repos/$OWNER/$REPO/issues/$NEW --jq .id`) and `POST repos/$OWNER/$REPO/issues/$PARENT/sub_issues -F sub_issue_id=<id>`. Then confirm `parent.number == $PARENT` through GraphQL. Do not edit the parent body to add `- [ ] #N` lines.
 
 ```bash
 REPO_FULL=$(gh repo view --json nameWithOwner --jq '.nameWithOwner')
 OWNER=${REPO_FULL%%/*}
 REPO=${REPO_FULL#*/}
 
-ACTUAL=$(gh api graphql -f query="{ repository(owner: \"$OWNER\", name: \"$REPO\") { issue(number: $NEW) { parent { number } } } }" --jq '.data.repository.issue.parent.number // "NONE"')
+SUB_ID=$(gh api "repos/$OWNER/$REPO/issues/$NEW" --jq .id)
+gh api --method POST "repos/$OWNER/$REPO/issues/$PARENT/sub_issues" -F sub_issue_id="$SUB_ID"
 
-if [ "$ACTUAL" != "$PARENT" ]; then
-  # Fallback: force native sub-issue relationship via REST API
-  # (GitHub auto-detects tasklists but occasionally misses; this ensures linkage)
-  SUB_ID=$(gh api repos/$OWNER/$REPO/issues/$NEW --jq .id)
-  gh api --method POST repos/$OWNER/$REPO/issues/$PARENT/sub_issues -F sub_issue_id=$SUB_ID
-fi
+ACTUAL=$(gh api graphql -f query="{ repository(owner: \"$OWNER\", name: \"$REPO\") { issue(number: $NEW) { parent { number } } } }" --jq '.data.repository.issue.parent.number // "NONE"')
+[ "$ACTUAL" = "$PARENT" ] || echo "parent link missing for #$NEW (got $ACTUAL) — stop and report"
 ```
 
-Always run this verification — the tasklist auto-detection has edge cases around issue numbers inside descriptive text, retroactive body edits, and issues that previously had a different parent.
+`-F` (not `-f`) sends `sub_issue_id` as an integer; the string form returns HTTP 422.
 
 ### Step 4 — New-parent-with-absorption path ⚠️ EXTRA CHECKPOINT
 
@@ -710,9 +711,9 @@ This is the only path that modifies existing issues' bodies — bigger blast rad
 ```
 About to absorb existing issues #AAA, #BBB, #CCC into new parent #PARENT.
 This will:
-  1. Create the new parent issue with tasklist of {#AAA, #BBB, #CCC, + new issue}
+  1. Create the new parent issue and attach #AAA, #BBB, #CCC and the new issue through REST `/sub_issues`
   2. Post a comment on each of #AAA/#BBB/#CCC noting the new parent (non-destructive)
-  3. NOT modify #AAA/#BBB/#CCC bodies (audit pattern — parent owns the tasklist, children stay readable standalone)
+  3. NOT modify #AAA/#BBB/#CCC bodies (audit pattern — the parent owns the sub-issue list, children stay readable standalone)
   4. Run Phase 7 Step 2 (board fields, if a project is configured) for the new parent AND verify Step 3 (native parent link) for each absorbed child
 
 Proceed? [yes / only-create-parent-skip-absorption / cancel]
@@ -723,7 +724,7 @@ On approval:
 2. For each absorbed issue, `gh issue comment N --body "Now tracked under #PARENT per issue-creation on YYYY-MM-DD."`
 3. Create the new issue (if separate from parent).
 4. Run Step 2 for all created issues.
-5. Run Step 3 verification for each child.
+5. Run Step 3 (attach and verify) for each child.
 
 ---
 
@@ -753,10 +754,10 @@ If the issue lacks acceptance-criteria specificity, note it. If a board is confi
 - Does not close existing issues on its own (explicit audit job)
 - Does not apply `release-gate` or `security` labels speculatively — only when scope genuinely demands them
 - Does not create labels — if a needed label doesn't exist, it reports the gap and asks the user to confirm creation via `gh label create` before proceeding
-- Does not bypass Phase 6 preview for any reason
+- Does not bypass the Phase 6 preview; in [Unattended caller mode](#unattended-caller-mode) the logged preview is the record
 - Does not do `gh issue create` with a missing `type:` or missing mandatory namespace labels that the repo defines; when a board is configured, also not with a missing priority. A missing **milestone** is NOT by itself a violation — it is legitimately unset for `release: future`, a stream whose next-boundary milestone has not been cut yet, or an unattended run that defers the deadline to human triage (see Phase 4 Step 2)
 - **Does not leave a configured project's Priority field UNSET** — when `rc_has '.project'` and the board has a Priority field, setting it is mandatory (Phase 7 Step 2). Labels alone are insufficient; the project field is a separate data plane that board views (and your repo's status skill, if present) read from. When no board is configured, there is no Priority field to set.
-- **Does not assume tasklist edits propagate to native sub-issue links** — the verification-and-fallback in Phase 7 Step 3 is mandatory.
+- **Does not link children with `- [ ] #N` tasklists** — Phase 7 Step 3 attaches through REST `/sub_issues` and verifies the parent link.
 
 ## Why This Skill Exists
 
@@ -764,4 +765,4 @@ Ad-hoc issue creation tends to accumulate label/milestone conflicts, orphan issu
 
 ## Companion Hook
 
-If the repo installs the companion `.claude/hooks/issue-creation-nudge.sh` hook, it watches for user prompts containing intent keywords ("create an issue", "file an issue", "open an issue", "make a new issue", "add an issue") and prints a non-blocking reminder to use `/issue-creation`. The hook does NOT block raw `gh issue create` calls — tooling (e.g., `/dev-lifecycle` spawning child issues) can still use them directly. The hook is optional; this skill works the same whether or not it is present.
+If the repo installs the companion `.claude/hooks/issue-creation-nudge.sh` hook, it watches for user prompts containing intent keywords ("create an issue", "file an issue", "open an issue", "make a new issue", "add an issue") and adds a one-line, non-blocking `additionalContext` reminder to use `/issue-creation`. The hook does NOT block raw `gh issue create` calls — tooling (e.g., `/dev-lifecycle` spawning child issues) can still use them directly. The hook is optional; this skill works the same whether or not it is present.

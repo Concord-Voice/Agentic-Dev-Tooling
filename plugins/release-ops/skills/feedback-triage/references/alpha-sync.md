@@ -32,14 +32,14 @@ Dispatch `/issue-creation` (it is model-invocable — no `disable-model-invocati
 
 ## Reconciling `/issue-creation`'s human checkpoints in auto mode
 
-`/issue-creation` has five hard human checkpoints (adjacency decision, scope, relationships, preview, creation). In an **unattended auto run there is no human**, so the orchestrating model answers each checkpoint from this fixed, conservative policy (and records the answer in the digest for audit):
+`/issue-creation` has five hard human checkpoints (adjacency decision, scope, relationships, preview, creation). In an **unattended auto run there is no human**, so dispatch it with `--unattended`. Its "Unattended caller mode" section is the authority for what may be created; this table applies it to feedback. Record each answer in the digest:
 
 | Checkpoint | Auto-mode answer |
 |---|---|
-| Adjacency (Phase 1) | If a **strong duplicate** exists in `$CANDIDATE_TRACKERS` → do NOT create; cross-reference it and record it as `alpha` (`repo#N` or `internal#N`, never `owner/`). If a **strong parent-epic** fit → create as sub-issue (same-repo or cross-repo via `/sub_issues`). Otherwise → standalone (or parent epic if multi-repo). |
+| Adjacency (Phase 1) | If a **strong duplicate** exists in `$CANDIDATE_TRACKERS` → do NOT create; cross-reference it and record it as `alpha` (`repo#N` or `internal#N`, never `owner/`). If a **strong parent-epic** fit → create as sub-issue (same-repo or cross-repo via `/sub_issues`). A proposed new parent that absorbs existing issues is never created unattended: create a standalone issue and log the cluster. Otherwise → standalone (or parent epic if multi-repo). |
 | Scope (Phase 2) | **Single issue** for single-repo feedback (one report = one landable change). If work genuinely spans multiple repos → **epic-style parent** (`type: epic`) in the main repo owning the fix + child sub-issues in sibling owning repos. If single-repo work looks oversized, create the issue and flag `needs-scoping` in the digest. |
 | Relationships (Phase 5) | Accept the auto-detected links. |
-| Preview (Phase 6) | Auto-accept. |
+| Preview (Phase 6) | Log the preview; create only if label validation passes and every label exists. |
 | Creation (Phase 7) | Create at board **Status = Triage** (or Backlog), **never Ready** — a human vets scope before work starts. |
 
 In **gated** / **interactive** modes, do NOT pre-answer — dispatch the real `/issue-creation` and let the human hit each checkpoint (high-fidelity path). The pre-answer policy is an auto-mode-only accommodation, and the low board Status is its safety valve.
