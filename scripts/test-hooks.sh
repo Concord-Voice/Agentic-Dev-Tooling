@@ -20,7 +20,7 @@ run() { # run <hook> <file_path> ; echoes "rc|stderr", uses CLAUDE_PROJECT_DIR=$
 ctx() { # ctx <hook> <event> <stdin-json> ; echoes "rc|additionalContext"; fails on stderr or bad JSON
   local hook="$1" ev="$2" in="$3" out err rc
   out="$(CLAUDE_PROJECT_DIR="$TMP" "$HOOK_BASH" "$HOOKS/$hook" <<<"$in" 2>"$TMP/ctx.err")"; rc=$?; err="$(cat "$TMP/ctx.err")"
-  [ -z "$err" ] || fail "$hook: wrote to stderr, which Claude never sees on exit 0: $err"
+  [[ -z "$err" ]] || fail "$hook: wrote to stderr, which Claude never sees on exit 0: $err"
   if [ -n "$out" ]; then
     jq -e --arg ev "$ev" '.hookSpecificOutput.hookEventName == $ev and (.hookSpecificOutput.additionalContext|type=="string")' <<<"$out" >/dev/null \
       || fail "$hook: stdout is not hookSpecificOutput JSON for $ev: $out"
@@ -32,7 +32,7 @@ ctx() { # ctx <hook> <event> <stdin-json> ; echoes "rc|additionalContext"; fails
 # ---- No config present: protect-sensitive allows everything; test-reminder silent ----
 rm -f "$TMP/.claude/repo-config.json"
 [ "$(run protect-sensitive.sh services/auth/login.go)" = "0|" ] || fail "protect: no-config should allow (rc0, no stderr)"
-[ "$(ctx test-reminder.sh PostToolUse "$(fp_json src/foo.go)")" = "0|" ] || fail "test-reminder: no-config should be silent"
+[[ "$(ctx test-reminder.sh PostToolUse "$(fp_json src/foo.go)")" = "0|" ]] || fail "test-reminder: no-config should be silent"
 
 # ---- With config: protect-sensitive blocks a matching pattern, allows a non-match ----
 cat > "$TMP/.claude/repo-config.json" <<'JSON'
@@ -51,13 +51,13 @@ out="$(ctx test-reminder.sh PostToolUse "$(fp_json "$TMP/db/migrations/001_x.sql
 out="$(ctx test-reminder.sh PostToolUse "$(fp_json "$TMP/src/widget.go")")"; echo "$out" | grep -q "DOCS-REMINDER" || fail "reminder: docs reminder didn't fire"; echo "$out" | grep -q "No test found for widget.go; expected .*widget_test.go" || fail "reminder: coverage nag missing"
 mkdir -p "$TMP/src"; : > "$TMP/src/covered_test.go"
 out="$(ctx test-reminder.sh PostToolUse "$(fp_json "$TMP/src/covered.go")")"; echo "$out" | grep -q "No test found" && fail "reminder: nagged although the test exists"
-[ "$(ctx test-reminder.sh PostToolUse "$(fp_json "$TMP/README.md")")" = "0|" ] || fail "reminder: skip_ext md should be silent"
+[[ "$(ctx test-reminder.sh PostToolUse "$(fp_json "$TMP/README.md")")" = "0|" ]] || fail "reminder: skip_ext md should be silent"
 
 # ---- issue-creation-nudge: UserPromptSubmit context on stdout, silent otherwise ----
-nudge() { ctx issue-creation-nudge.sh UserPromptSubmit "$(jq -nc --arg p "$1" '{prompt:$p}')"; }
+nudge() { local prompt="$1"; ctx issue-creation-nudge.sh UserPromptSubmit "$(jq -nc --arg p "$prompt" '{prompt:$p}')"; }
 nudge "please create a new issue for the login bug" | grep -q "^0|Use /issue-creation" || fail "nudge: intent prompt should add context"
-[ "$(nudge "look at issue #123")" = "0|" ] || fail "nudge: mention of an existing issue should be silent"
-[ "$(nudge "/issue-creation login bug")" = "0|" ] || fail "nudge: direct /issue-creation should be silent"
+[[ "$(nudge "look at issue #123")" = "0|" ]] || fail "nudge: mention of an existing issue should be silent"
+[[ "$(nudge "/issue-creation login bug")" = "0|" ]] || fail "nudge: direct /issue-creation should be silent"
 
 # ---- destructive-commands: enforced in the hook, not only by a settings deny list ----
 dc() { local cmd=$1; printf '{"tool_input":{"command":"%s"}}' "$cmd" | "$HOOK_BASH" "$HOOKS/destructive-commands.sh" >/dev/null 2>&1; echo $?; }

@@ -53,6 +53,7 @@ run() {
 
 # Reusable pieces -------------------------------------------------------------
 BOT='{"author":{"__typename":"Bot","login":"coderabbitai"},"body":"nil deref here"}'
+XBOT='x[bot]'
 BOT_TOP='{"author":{"__typename":"Bot","login":"gitar-bot"},"body":"<kbd>Approved</kbd>"}'
 # A reconciliation post naming both bots that appear in these fixtures.
 # Written in the DISPLAY NAMES the skill mandates (SKILL.md 3.5.1), not raw
@@ -130,10 +131,10 @@ run "BLOCK: bot-authored marker does not count as human" 1 \
     "$(doc "$(thread true 'coderabbitai[bot]' "$BOT,$(botsay coderabbitai '<!-- cv-disposition: accepted evidence: deadbee -->')")" "$BOT_TOP,$RECON")"
 
 run "BLOCK: unknown disposition verb" 1 \
-    "$(doc "$(thread true 'x[bot]' "$BOT,$(human '<!-- cv-disposition: maybe evidence: e5c34d0 -->')")" "$BOT_TOP,$RECON")"
+    "$(doc "$(thread true "$XBOT" "$BOT,$(human '<!-- cv-disposition: maybe evidence: e5c34d0 -->')")" "$BOT_TOP,$RECON")"
 
 run "BLOCK: accepted without a commit sha" 1 \
-    "$(doc "$(thread true 'x[bot]' "$BOT,$(human '<!-- cv-disposition: accepted evidence: soon -->')")" "$BOT_TOP,$RECON")"
+    "$(doc "$(thread true "$XBOT" "$BOT,$(human '<!-- cv-disposition: accepted evidence: soon -->')")" "$BOT_TOP,$RECON")"
 
 # The fail-open these were missing. A marker present but carrying no `evidence:`
 # key is the SECOND empty path for that field; the first sentinel patch covered
@@ -142,13 +143,13 @@ run "BLOCK: accepted without a commit sha" 1 \
 # an undecided-shaped case is a wrong-reason green and proves nothing about the
 # evidence guard.
 run "BLOCK: rejected with no evidence field (fail-open)" 1 \
-    "$(doc "$(thread true 'x[bot]' "$BOT,$(human '<!-- cv-disposition: rejected -->')")" "$BOT_TOP,$RECON")"
+    "$(doc "$(thread true "$XBOT" "$BOT,$(human '<!-- cv-disposition: rejected -->')")" "$BOT_TOP,$RECON")"
 
 run "BLOCK: accepted with no evidence field (fail-open)" 1 \
-    "$(doc "$(thread true 'x[bot]' "$BOT,$(human '<!-- cv-disposition: accepted -->')")" "$BOT_TOP,$RECON")"
+    "$(doc "$(thread true "$XBOT" "$BOT,$(human '<!-- cv-disposition: accepted -->')")" "$BOT_TOP,$RECON")"
 
 run_out "no-evidence violation names the evidence guard, not a shifted column" "has no evidence: field — a/b.go:12" \
-    "$(doc "$(thread true 'x[bot]' "$BOT,$(human '<!-- cv-disposition: rejected -->')")" "$BOT_TOP,$RECON")"
+    "$(doc "$(thread true "$XBOT" "$BOT,$(human '<!-- cv-disposition: rejected -->')")" "$BOT_TOP,$RECON")"
 
 # Multi-word evidence is the DOCUMENTED shape for rejected ("the row it
 # duplicates") and undecided ("what it waits on"). Every fixture here used a
@@ -157,13 +158,13 @@ run_out "multi-word rejected evidence survives intact" "duplicate of row 3" \
     "$(doc "$(thread false 'NONE' "$BOT,$(human '<!-- cv-disposition: undecided evidence: duplicate of row 3 -->')")" "$BOT_TOP,$RECON")"
 
 run "ok: multi-word rejected evidence is accepted" 0 \
-    "$(doc "$(thread true 'x[bot]' "$BOT,$(human '<!-- cv-disposition: rejected evidence: measured 0.4 ms on 500k rows -->')")" "$BOT_TOP,$RECON")"
+    "$(doc "$(thread true "$XBOT" "$BOT,$(human '<!-- cv-disposition: rejected evidence: measured 0.4 ms on 500k rows -->')")" "$BOT_TOP,$RECON")"
 
 run "ok: rejected carries free-text evidence" 0 \
-    "$(doc "$(thread true 'x[bot]' "$BOT,$(human 'FP.\n<!-- cv-disposition: rejected evidence: .claude/rules/backend.md -->')")" "$BOT_TOP,$RECON")"
+    "$(doc "$(thread true "$XBOT" "$BOT,$(human 'FP.\n<!-- cv-disposition: rejected evidence: .claude/rules/backend.md -->')")" "$BOT_TOP,$RECON")"
 
 run "ok: later disposition supersedes an earlier one" 0 \
-    "$(doc "$(thread true 'x[bot]' "$BOT,$(human '<!-- cv-disposition: maybe evidence: x -->'),$(human '<!-- cv-disposition: accepted evidence: e5c34d0 -->')")" "$BOT_TOP,$RECON")"
+    "$(doc "$(thread true "$XBOT" "$BOT,$(human '<!-- cv-disposition: maybe evidence: x -->'),$(human '<!-- cv-disposition: accepted evidence: e5c34d0 -->')")" "$BOT_TOP,$RECON")"
 
 # Human-authored + human-resolved threads are self-evidently decided.
 run "ok: human thread resolved by human needs no marker" 0 \
@@ -205,13 +206,13 @@ run "BLOCK: undecided still needs an evidence field" 1 \
 
 # --- Assertion 2: no deferrals; companion PRs must exist ---------------------
 run "BLOCK: deferred is never a disposition" 1 \
-    "$(doc "$(thread true 'x[bot]' "$BOT,$(human '<!-- cv-disposition: deferred evidence: #1234 -->')")" "$BOT_TOP,$RECON")"
+    "$(doc "$(thread true "$XBOT" "$BOT,$(human '<!-- cv-disposition: deferred evidence: #1234 -->')")" "$BOT_TOP,$RECON")"
 
 run "BLOCK: companion with a non-numeric PR ref" 1 \
-    "$(doc "$(thread true 'x[bot]' "$BOT,$(human '<!-- cv-disposition: companion evidence: later -->')")" "$BOT_TOP,$RECON")"
+    "$(doc "$(thread true "$XBOT" "$BOT,$(human '<!-- cv-disposition: companion evidence: later -->')")" "$BOT_TOP,$RECON")"
 
 run "ok: companion with a well-formed PR ref" 0 \
-    "$(doc "$(thread true 'x[bot]' "$BOT,$(human '<!-- cv-disposition: companion evidence: #1234 -->')")" "$BOT_TOP,$RECON")"
+    "$(doc "$(thread true "$XBOT" "$BOT,$(human '<!-- cv-disposition: companion evidence: #1234 -->')")" "$BOT_TOP,$RECON")"
 
 # --- Assertion 3: reconciliation post ---------------------------------------
 # The master-comment coverage clause. The observed shape: zero threads,
@@ -291,7 +292,7 @@ run "BLOCK: post omits the array-login reviewer that spoke" 1 \
 # `superseded` was deleted: it validated identically to `rejected`, no fixture
 # ever exercised it, and nothing branched on it. It must now read as unknown.
 run "BLOCK: superseded is no longer a valid verb" 1 \
-    "$(doc "$(thread true 'x[bot]' "$BOT,$(human '<!-- cv-disposition: superseded evidence: row 1 -->')")" "$BOT_TOP,$RECON")"
+    "$(doc "$(thread true "$XBOT" "$BOT,$(human '<!-- cv-disposition: superseded evidence: row 1 -->')")" "$BOT_TOP,$RECON")"
 
 # --- Assertion 3 redesign: display names, aliases, author fence, exemption ---
 # The regression the 6-char stem caused: prose "SonarCloud" / "Gitar" must PASS.
@@ -696,12 +697,12 @@ outsider() { printf '{"author":{"__typename":"User","login":"drive-by"},"authorA
 member()   { printf '{"author":{"__typename":"User","login":"teammate"},"authorAssociation":"MEMBER","body":"%s"}' "$1"; }
 
 run "BLOCK: a NONE-association commenter cannot clear a finding" 1 \
-    "$(doc "$(thread true 'x[bot]' "$BOT,$(outsider '<!-- cv-disposition: rejected evidence: .claude/rules/backend.md -->')")" "$BOT_TOP,$RECON")"
+    "$(doc "$(thread true "$XBOT" "$BOT,$(outsider '<!-- cv-disposition: rejected evidence: .claude/rules/backend.md -->')")" "$BOT_TOP,$RECON")"
 
 run "BLOCK: a NONE-association reconciliation post does not count" 1 \
     "$(doc "" "$(botsay coderabbitai 'summary'),$(outsider '<!-- cv-review-reconciliation -->\n| CodeRabbit |')")"
 
-member_fixture="$(doc "$(thread true 'x[bot]' "$BOT,$(member '<!-- cv-disposition: rejected evidence: .claude/rules/backend.md -->')")" "$BOT_TOP,$RECON")"
+member_fixture="$(doc "$(thread true "$XBOT" "$BOT,$(member '<!-- cv-disposition: rejected evidence: .claude/rules/backend.md -->')")" "$BOT_TOP,$RECON")"
 for role in read triage none; do
     run "BLOCK: organization member with $role access" 1 "$(jq --arg role "$role" '.fixturePermissions.teammate=$role' <<< "$member_fixture")"
 done
@@ -735,7 +736,7 @@ run_shim() { # run_shim <name> <expected-exit> <fixture> <pr-view-behavior> [out
     else printf '  FAIL %-52s (want %d, got %d)\n' "$name" "$want" "$got"; printf '%s\n' "$out" | sed 's/^/         | /'; fail=$((fail+1)); fi
 }
 
-COMPANION_DOC="$(doc "$(thread true 'x[bot]' "$BOT,$(human '<!-- cv-disposition: companion evidence: #1234 -->')")" "$BOT_TOP,$RECON")"
+COMPANION_DOC="$(doc "$(thread true "$XBOT" "$BOT,$(human '<!-- cv-disposition: companion evidence: #1234 -->')")" "$BOT_TOP,$RECON")"
 
 run_shim "Assertion 2: companion PR is open -> pass" 0 "$COMPANION_DOC" \
     'echo "https://github.com/example-org/example-repo/pull/1234 OPEN"; exit 0'

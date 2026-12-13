@@ -11,12 +11,12 @@ REPO_ROOT="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || 
 RC_FILE="${REPO_ROOT:+$REPO_ROOT/}.claude/repo-config.json"; [ -f "$RC_FILE" ] || RC_FILE=".claude/repo-config.json"
 [ -f "$RC_FILE" ] || exit 0
 MSGS=()
-emit() { [ "${#MSGS[@]}" -gt 0 ] || exit 0; printf '%s\n' "${MSGS[@]}" | jq -Rsc '{hookSpecificOutput:{hookEventName:"PostToolUse",additionalContext:(rtrimstr("\n"))}}'; exit 0; }
+emit() { [[ "${#MSGS[@]}" -gt 0 ]] || exit 0; printf '%s\n' "${MSGS[@]}" | jq -Rsc '{hookSpecificOutput:{hookEventName:"PostToolUse",additionalContext:(rtrimstr("\n"))}}'; exit 0; }
 
 # 1. Domain reviewer reminders.
 while IFS=$'\t' read -r regex message stop; do
   [ -z "$regex" ] && continue
-  if [[ "$FILE_PATH" =~ $regex ]]; then MSGS+=("$message"); [ "$stop" = "true" ] && emit; fi
+  if [[ "$FILE_PATH" =~ $regex ]]; then MSGS+=("$message"); [[ "$stop" = "true" ]] && emit; fi
 done < <(jq -r '.hooks.test_reminders[]? | (.regex + "\t" + .message + "\t" + (.stop|tostring))' "$RC_FILE" 2>/dev/null)
 
 # 2. Generic coverage reminder.
@@ -27,7 +27,7 @@ in_cfg() { local e; for e in $(jq -r ".hooks.test_paths.$1[]? // empty" "$RC_FIL
 in_cfg skip_ext "$ext" && emit
 in_cfg source_ext "$ext" || emit
 DOCS_REMINDER=$(jq -r '.hooks.test_paths.docs_reminder // ""' "$RC_FILE" 2>/dev/null)
-[ -n "$DOCS_REMINDER" ] && [[ ! "$FILE_PATH" =~ /tests/ ]] && MSGS+=("$DOCS_REMINDER")
+[[ -n "$DOCS_REMINDER" ]] && [[ ! "$FILE_PATH" =~ /tests/ ]] && MSGS+=("$DOCS_REMINDER")
 if [ "$ext" = "go" ]; then TEST_FILE="${FILE_PATH%.go}_test.go"
 else
   TEST_FILE="$FILE_PATH"
@@ -38,5 +38,5 @@ else
   done < <(jq -r '.hooks.test_paths.remaps[]? | [.src, .dst] | @tsv' "$RC_FILE" 2>/dev/null)
   TEST_FILE="${TEST_FILE%.*}.test.${ext}"
 fi
-[ -f "$TEST_FILE" ] || MSGS+=("No test found for $(basename "$FILE_PATH"); expected $TEST_FILE.")
+[[ -f "$TEST_FILE" ]] || MSGS+=("No test found for $(basename "$FILE_PATH"); expected $TEST_FILE.")
 emit

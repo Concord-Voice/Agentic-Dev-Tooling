@@ -58,13 +58,13 @@ PR="$1"
 # Parse what Steps 7.1/7.2 persisted and this monitor's moved-head re-anchor appended; a missing
 # file means direct entry at Phase 7.5.
 STATE=".claude/state/phase75-${PR}.env"
-if [ -L .claude ] || [ -L .claude/state ]; then echo "UNKNOWN: .claude or .claude/state is a symlink; refusing to write Phase 7.5 state"; exit 2; fi   # see Step 7.1
-[ ! -L "$STATE" ] || rm -f -- "$STATE"   # never read or append through a planted link
+if [[ -L .claude ]] || [[ -L .claude/state ]]; then echo "UNKNOWN: .claude or .claude/state is a symlink; refusing to write Phase 7.5 state"; exit 2; fi   # see Step 7.1
+[[ ! -L "$STATE" ]] || rm -f -- "$STATE"   # never read or append through a planted link
 # Direct entry has no state path yet, so only a path that EXISTS with the wrong type is refused. A
 # regular file at `.claude/state` or a directory at the state path both read as "no state", and
 # the -10 min direct-entry cutoff below could then admit an old head's verdict (see Step 7.1).
-if { [ -e .claude ] && [ ! -d .claude ]; } || { [ -e .claude/state ] && [ ! -d .claude/state ]; } \
-   || { [ -e "$STATE" ] && [ ! -f "$STATE" ]; }; then
+if { [[ -e .claude ]] && [[ ! -d .claude ]]; } || { [[ -e .claude/state ]] && [[ ! -d .claude/state ]]; } \
+   || { [[ -e "$STATE" ]] && [[ ! -f "$STATE" ]]; }; then
   echo "UNKNOWN: .claude or .claude/state is not a directory, or $STATE is not a regular file; refusing to read Phase 7.5 state"; exit 2
 fi
 # PARSE the state file; never `.`-source it. Sourcing executes whatever the file contains, and
@@ -72,7 +72,8 @@ fi
 # artifact can put shell there, and this path runs automatically before any review. Read only the
 # keys this step expects and validate each one's shape; anything malformed is dropped, not run.
 read_state() {  # $1 = key, $2 = validating ERE
-  [ -f "$STATE" ] || return 0
+  local key="$1" shape="$2"
+  [[ -f "$STATE" ]] || return 0
   # tail -1, NOT grep -m1: two writers APPEND (`>>`) while the Step 7.1/7.2 writer truncates
   # (`>`). The completion writer appends PHASE75_DONE / PHASE75_TIMEOUT lines, and the moved-head
   # re-anchor below appends a new READY_ISO / READY_HEAD pair. So a key can repeat between
@@ -80,8 +81,8 @@ read_state() {  # $1 = key, $2 = validating ERE
   # exactly as PHASE75_DONE does. Sourcing took the last too, so this preserves the old semantics;
   # -m1 would read a stale value — for PHASE75_DONE a stale SHA that fails the head check and
   # re-arms, and for READY_ISO / READY_HEAD the superseded cutoff.
-  v=$(grep -E "^$1=" "$STATE" 2>/dev/null | tail -1 | cut -d= -f2-)
-  printf '%s' "$v" | grep -Eq "$2" && printf '%s' "$v"
+  v=$(grep -E "^$key=" "$STATE" 2>/dev/null | tail -1 | cut -d= -f2-)
+  printf '%s' "$v" | grep -Eq "$shape" && printf '%s' "$v"
   # `|| true`: an absent or shape-invalid key is the NORMAL case (no completion recorded yet),
   # but the bare `grep -q && printf` above returns 1 for it. That status propagates through
   # `PHASE75_DONE=$(read_state ...)`, so if anyone ever pastes this block under `set -e` — which
@@ -99,10 +100,10 @@ PHASE75_DONE=$(read_state PHASE75_DONE '^[0-9a-f]{40}$')
 # to disagree with each other.
 HEAD_SHA=$(gh pr view "$PR" --json headRefOid --jq .headRefOid 2>/dev/null)
 case "$HEAD_SHA" in
-  [0-9a-f]*) [ ${#HEAD_SHA} -eq 40 ] || HEAD_SHA="" ;;
+  [0-9a-f]*) [[ ${#HEAD_SHA} -eq 40 ]] || HEAD_SHA="" ;;
   *) HEAD_SHA="" ;;
 esac
-[ -n "$HEAD_SHA" ] || { echo "UNKNOWN: could not read headRefOid — cannot honour or record a completion"; exit 2; }
+[[ -n "$HEAD_SHA" ]] || { echo "UNKNOWN: could not read headRefOid — cannot honour or record a completion"; exit 2; }
 # Bind the kept cutoff to THIS head. This is the only place that decides a moved head's cutoff:
 # Step 7.2 keeps READY_ISO with its READY_HEAD unchanged, and a push can land at any point before
 # this run, so without the check the new head would start with the old head's cutoff and that
@@ -112,18 +113,18 @@ esac
 # re-arm (after a probe failure, say) reuses it instead of moving it again.
 READY_HEAD=$(read_state READY_HEAD '^[0-9a-f]{40}$')
 HEAD_MOVED=""
-if grep -Eq '^READY_(AT|ISO|HEAD)=' "$STATE" 2>/dev/null && [ "${READY_HEAD:-}" != "$HEAD_SHA" ]; then
+if grep -Eq '^READY_(AT|ISO|HEAD)=' "$STATE" 2>/dev/null && [[ "${READY_HEAD:-}" != "$HEAD_SHA" ]]; then
   READY_ISO=""; HEAD_MOVED=1
 fi
 
 # Honour a completion already recorded for THIS head SHA — otherwise re-entry re-arms a wait
 # that has already succeeded. A new push changes the SHA, which correctly invalidates it.
-if [ -n "${PHASE75_DONE:-}" ] && [ "$PHASE75_DONE" = "$HEAD_SHA" ]; then
+if [[ -n "${PHASE75_DONE:-}" ]] && [[ "$PHASE75_DONE" = "$HEAD_SHA" ]]; then
   echo "ALL REQUIRED ARRIVED (recorded for this HEAD) — proceed to Phase 8"; exit 0
 fi
 # A moved head gets no -10 min default: that could reach back before the push and admit the old
 # head's verdicts. Its cutoff is re-anchored below at now.
-[ -n "$HEAD_MOVED" ] || READY_ISO="${READY_ISO:-$(date -u -v-10M +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '-10 min' +%Y-%m-%dT%H:%M:%SZ)}"
+[[ -n "$HEAD_MOVED" ]] || READY_ISO="${READY_ISO:-$(date -u -v-10M +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '-10 min' +%Y-%m-%dT%H:%M:%SZ)}"
 # ADVANCE the cutoff to the newest push when that is later. Step 7.1 stamps READY_ISO at the
 # flip (a Step 7.2 re-summon keeps it), but a FIX PUSH moves neither — so every review
 # and completed check from before that push stays newer than the cutoff and satisfies the
@@ -158,7 +159,7 @@ PUSH_ISO=$(gh pr checks "$PR" --json startedAt \
 # kills the monitor silently on the assignment. The `:-now` fallback below handles the empty case.
 READY_ISO=$(printf '%s\n%s\n%s\n' "$READY_ISO" "$HEAD_ISO" "$PUSH_ISO" | { grep -v '^$' || true; } | sort | tail -1)
 READY_ISO=${READY_ISO:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}
-if [ -n "$HEAD_MOVED" ]; then
+if [[ -n "$HEAD_MOVED" ]]; then
   # READY_AT is left alone: the window still runs from the latest summon (Step 7.1/7.2).
   # Re-anchor at NOW, the time this run first saw the head. No GitHub signal says when this PR
   # adopted the head: a check's `startedAt` can predate the push (the SHA can run CI on another
@@ -170,7 +171,7 @@ if [ -n "$HEAD_MOVED" ]; then
   { mkdir -p "$(dirname "$STATE")" && printf 'READY_ISO=%s\nREADY_HEAD=%s\n' "$READY_ISO" "$HEAD_SHA" >> "$STATE"; } \
     || { echo "UNKNOWN: could not record the re-anchored cutoff in $STATE — refusing to wait on an unrecorded cutoff"; exit 2; }
 fi
-WINDOW=${WINDOW:-$( [ -n "${READY_AT:-}" ] && echo $(( 600 - ( $(date +%s) - READY_AT ) )) || echo 600 )}
+WINDOW=${WINDOW:-$( [[ -n "${READY_AT:-}" ]] && echo $(( 600 - ( $(date +%s) - READY_AT ) )) || echo 600 )}
 # A non-positive remainder means the first window is already spent — the STOP-and-resummon
 # condition from the decision table, NOT a one-second window; clamping it to 1 would report a
 # false timeout instantly. But do not exit on it either: exiting without querying reported a
@@ -179,7 +180,8 @@ WINDOW=${WINDOW:-$( [ -n "${READY_AT:-}" ] && echo $(( 600 - ( $(date +%s) - REA
 # and Phase 8 stayed unreachable (Step 7.2 now keeps READY_ISO). WINDOW=0 makes
 # the loop check arrivals exactly once and then hit its deadline test, which still emits the
 # STOP-and-resummon timeout whenever anyone is genuinely missing.
-[ "$WINDOW" -gt 0 ] || WINDOW=0
+# WINDOW may come from the caller: accept only plain digits, so `[[`/`$(( ))` never evaluate it as an expression.
+if [[ "$WINDOW" =~ ^[0-9]{1,9}$ ]]; then WINDOW=$((10#$WINDOW)); else WINDOW=0; fi
 
 # The wait set comes from the ROSTER, not from a pair of logins typed into a regex. Hardcoding
 # `gitar|coderabbit` released Phase 8 while `chatgpt-codex-connector` and `sonarqubecloud` were
@@ -239,7 +241,7 @@ esac
 # this can never write an empty marker that a later run would compare equal against an unreadable
 # head. mkdir here rather than relying on Step 7.1/7.2 — neither runs on direct entry at 7.5.
 record_noop() { mkdir -p "$(dirname "$STATE")" && printf 'PHASE75_DONE=%s\n' "$HEAD_SHA" >> "$STATE"; }
-[ -f "$CFG" ] || { record_noop; echo "NO BOT ROSTER: $CFG absent — no reviewers configured for this repo; Phase 7.5 is a no-op"; exit 0; }
+[[ -f "$CFG" ]] || { record_noop; echo "NO BOT ROSTER: $CFG absent — no reviewers configured for this repo; Phase 7.5 is a no-op"; exit 0; }
 ROSTER=$(jq -e '.bots // []' "$CFG" 2>/dev/null) \
   || { echo "UNKNOWN: $CFG exists but could not be parsed — cannot determine who to wait for"; exit 2; }
 # Path gate: `shippable` holds when any changed file starts with a configured shippable prefix.
@@ -248,7 +250,7 @@ ROSTER=$(jq -e '.bots // []' "$CFG" 2>/dev/null) \
 GLOBS=$(jq -r '(.release_signal.shippable_globs // [])[]' "$CFG") \
   || { echo "UNKNOWN: could not read .release_signal.shippable_globs from $CFG"; exit 2; }
 while IFS= read -r g; do
-  [ -n "$g" ] || continue
+  [[ -n "$g" ]] || continue
   if printf '%s\n' "$files" | awk -v p="$g" 'index($0, p) == 1 { f = 1 } END { exit !f }'; then
     WHEN_TRUE="$WHEN_TRUE shippable"
     break
@@ -269,9 +271,9 @@ WANT=$(jq -r --arg w "$WHEN_TRUE" '
             | unique | join("\t") ]
   | map(select(length > 0)) | unique | .[]' "$CFG") \
   || { echo "UNKNOWN: could not derive the expected reviewer set from $CFG — cannot proceed without knowing who to wait for"; exit 2; }
-if [ -z "${WANT// /}" ]; then
+if [[ -z "${WANT// /}" ]]; then
   n=$(printf '%s' "$ROSTER" | jq 'length')
-  if [ "${n:-0}" -gt 0 ]; then
+  if [[ "${n:-0}" -gt 0 ]]; then
     echo "NO EXPECTED REVIEWERS: the roster's $n entries are all offline or gated out for this PR — Phase 7.5 is a no-op"
   else
     echo "NO EXPECTED REVIEWERS: no bots are configured in $CFG — Phase 7.5 is a no-op"
@@ -427,7 +429,7 @@ while :; do
   # Probe ONLY when some bot declares a pattern. A repo with none should neither pay for
   # an extra API call per tick nor acquire a new failure mode it cannot benefit from.
   DECLINED_ALIASES=""
-  if [ "$(printf '%s' "$DECLINES" | jq 'length')" -gt 0 ]; then
+  if [[ "$(printf '%s' "$DECLINES" | jq 'length')" -gt 0 ]]; then
     # FAIL CLOSED, unlike the advisory ack probe above. This one decides the VERDICT: if
     # the descriptions are unreadable, a decline is indistinguishable from a real review
     # and the check leg silently reverts to counting green-but-declined as arrival — the
@@ -523,7 +525,8 @@ while :; do
             | select(.login as $l | $typed | index($l))) as $app ({}; .[$app.id] = $app.login)' ) \
     || { echo "UNKNOWN: impostor probe failed — cannot verify App authors for this poll"; exit 2; }
   verified_activity() {
-    printf '%s\n' "$VERIFIED_APPS" "$1" | jq -cs --argjson typed "$TYPED" '
+    local activity="$1"
+    printf '%s\n' "$VERIFIED_APPS" "$activity" | jq -cs --argjson typed "$TYPED" '
       .[0] as $apps | .[1]
       | def verified: (.author.login // "" | ascii_downcase | sub("\\[bot\\]$"; "")) as $login
           | ($typed | index($login)) == null or ($apps[.id // ""] == $login);
@@ -674,12 +677,12 @@ while :; do
   # nothing is an UNREADABLE head, not a moved one, and must not be reported as HEAD MOVED.
   cur_head=$(gh pr view "$PR" --json headRefOid --jq .headRefOid 2>/dev/null) || cur_head=""
   case "$cur_head" in
-    [0-9a-f]*) [ ${#cur_head} -eq 40 ] || cur_head="" ;;
+    [0-9a-f]*) [[ ${#cur_head} -eq 40 ]] || cur_head="" ;;
     *) cur_head="" ;;
   esac
-  [ -n "$cur_head" ] \
+  [[ -n "$cur_head" ]] \
     || { echo "UNKNOWN: could not re-read headRefOid — cannot tell whether these signals are for the current head"; exit 2; }
-  if [ "$cur_head" != "$HEAD_SHA" ]; then
+  if [[ "$cur_head" != "$HEAD_SHA" ]]; then
     echo "HEAD MOVED: $HEAD_SHA -> $cur_head — signals from this tick are discarded; re-arm this monitor for the new head"
     exit 4
   fi
@@ -689,7 +692,7 @@ while :; do
   # emit "Semgrep" and "SAST" as two bots. Dedupe on kind+name, never on name alone: a bot
   # that acks and then declines has said two different things and both are worth one line.
   while IFS=$(printf '\t') read -r kind nm; do
-    [ -n "${nm:-}" ] || continue
+    [[ -n "${nm:-}" ]] || continue
     printf '%s\n' "$nv_seen" | grep -Fxq "$kind:$nm" && continue
     nv_seen=$(printf '%s\n%s' "$nv_seen" "$kind:$nm")
     case "$kind" in
@@ -703,9 +706,9 @@ while :; do
   # A STATUS-surface decline belongs in the same set, so the timeout reports it identically.
   # `.name` is always one of a bot's aliases, so intersect the alias list with the roster's
   # names rather than plumbing a second list out of the statuses probe.
-  if [ -n "$DECLINED_ALIASES" ]; then
+  if [[ -n "$DECLINED_ALIASES" ]]; then
     while IFS= read -r nm; do
-      [ -n "$nm" ] || continue
+      [[ -n "$nm" ]] || continue
       printf '%s\n' "$DECLINED_ALIASES" | grep -Fxq "$nm" || continue
       printf '%s\n' "$declined_bots" | grep -Fxq "$nm" && continue
       echo "DECLINED (green check, no review performed): $nm"
@@ -718,7 +721,7 @@ while :; do
   # names and the dedupe key becomes the joined string. This is the same trap Step 2.5
   # documents at length; a here-string `while read` is correct under both shells.
   while IFS= read -r s; do
-    [ -n "$s" ] || continue
+    [[ -n "$s" ]] || continue
     case " $seen " in
       *" $s "*) ;;
       *) echo "ARRIVED: $s"; seen="$seen $s" ;;
@@ -736,30 +739,31 @@ while :; do
   # Any ONE alias satisfies a bot; every bot in the set is required. Factored so the timeout can
   # ask the same question of the BLOCKING subset without a second copy of the matching rules.
   absent_in() {
+    local wanted="$1"
     out=""
     while IFS= read -r want; do
-      [ -n "$want" ] || continue
+      [[ -n "$want" ]] || continue
       hit=0
       while IFS= read -r alias; do
-        [ -n "$alias" ] || continue
+        [[ -n "$alias" ]] || continue
         a=$(printf '%s' "$alias" | tr '[:upper:]' '[:lower:]')
         case "$lower" in
           *"$a"*) hit=1; break ;;
         esac
       done <<< "$(printf '%s' "$want" | tr '\t' '\n')"
-      [ "$hit" -eq 1 ] || out="$out [$(printf '%s' "$want" | tr '\t' '/')]"
-    done <<< "$1"
+      [[ "$hit" -eq 1 ]] || out="$out [$(printf '%s' "$want" | tr '\t' '/')]"
+    done <<< "$wanted"
     printf '%s' "$out"
   }
   missing=$(absent_in "$WANT")
   # `missing` drives the WAIT. Only a REQUIRED bot drives the STOP — see the decision table's
   # two-axes note. At the timeout below, an optional bot still in `missing` is logged and the
   # lifecycle proceeds; a required one takes the re-summon path.
-  if [ -z "${missing// /}" ]; then
+  if [[ -z "${missing// /}" ]]; then
     printf 'PHASE75_DONE=%s\n' "$HEAD_SHA" >> "$STATE"
     echo "ALL EXPECTED ARRIVED"; break
   fi
-  if [ "$(date +%s)" -ge "$end" ]; then
+  if [[ "$(date +%s)" -ge "$end" ]]; then
     # `.blocking` decides the STOP. Ask the SAME question of the blocking subset: a non-blocking
     # reviewer still absent is reported and the lifecycle proceeds, because waiting on a bot whose
     # findings are advisory converts a quality signal into an availability dependency. A blocking
@@ -773,25 +777,26 @@ while :; do
     # test against the rendered missing list is sufficient to pair them.
     lower_missing=$(printf '%s' "$missing" | tr '[:upper:]' '[:lower:]')
     still_missing() {  # $1 = newline-separated bot names -> those still absent
+      local names="$1"
       out=""
       while IFS= read -r a; do
-        [ -n "$a" ] || continue
+        [[ -n "$a" ]] || continue
         al=$(printf '%s' "$a" | tr '[:upper:]' '[:lower:]')
         case "$lower_missing" in
           *"$al"*) out="$out $a" ;;
         esac
-      done <<< "$1"
+      done <<< "$names"
       printf '%s' "$out"
     }
     acked_missing=$(still_missing "$acked")
     declined_missing=$(still_missing "$declined_bots")
     ACKNOTE=""
-    [ -n "${acked_missing// /}" ] && ACKNOTE=" (acknowledged but never delivered:$acked_missing)"
+    [[ -n "${acked_missing// /}" ]] && ACKNOTE=" (acknowledged but never delivered:$acked_missing)"
     # A REFUSAL is not an absence and not a stall. It is the bot answering "no", which the
     # developer resolves by removing the reason (flip the draft ready, wait out the limiter,
     # re-summon) — never by auditing configuration. Reported separately for that reason.
-    [ -n "${declined_missing// /}" ] && ACKNOTE="$ACKNOTE (declined without reviewing:$declined_missing)"
-    if [ -n "${missing_blocking// /}" ]; then
+    [[ -n "${declined_missing// /}" ]] && ACKNOTE="$ACKNOTE (declined without reviewing:$declined_missing)"
+    if [[ -n "${missing_blocking// /}" ]]; then
       printf 'PHASE75_TIMEOUT=%s\n' "$HEAD_SHA" >> "$STATE"
       echo "TIMEOUT — STOP: blocking reviewers missing:$missing_blocking$ACKNOTE (all still missing:$missing) — seen:[$seen]"
       exit 3
