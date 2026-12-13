@@ -237,14 +237,15 @@ near_marker_area() {
 # the hook cannot know. `$(mktemp ...)` is the routine exception; a template naming
 # hook-bypass is still caught by the marker checks.
 opaque_subst() {
+  local w="$1"
   # $( and ` run a command; $' decodes escapes (\x68ook); $" translates; ${...} with an
   # operator (${X:-...}) substitutes. Plain ${NAME} is a variable like $NAME.
-  [[ "$1" == '$('* || "$1" == '`'* || "$1" == "\$'"* || "$1" == '$"'* || "$1" == '${'* ]] || return 1
-  [[ "$1" =~ ^\$\{[A-Za-z_][A-Za-z0-9_]*\}(/[^\$\`]*)?$ ]] && return 1
-  # Only bare flags, or a template under /tmp, keep mktemp routine: -p DIR or a template
-  # elsewhere picks the folder. The tokenizer may already have dropped the closing ")".
-  # TMPDIR set by the command would also choose it.
-  [[ "$COMMAND" != *TMPDIR* && "$1" =~ ^\$\(mktemp(\ -[dqtu]+)*(\ /tmp/[A-Za-z0-9._-]*XXX+)?\)?$ ]] && return 1
+  [[ "$w" == '$('* || "$w" == '`'* || "$w" == "\$'"* || "$w" == '$"'* || "$w" == '${'* ]] || return 1
+  [[ "$w" =~ ^\$\{[A-Za-z_][A-Za-z0-9_]*\}(/[^\$\`]*)?$ ]] && return 1
+  # Only bare -d/-q/-u flags, or a template under /tmp, keep mktemp routine: -t and -p DIR
+  # pick the folder (TMPDIR, or DIR), as does a template elsewhere or TMPDIR set by the
+  # command. The tokenizer may already have dropped the closing ")".
+  [[ "$COMMAND" != *TMPDIR* && "$w" =~ ^\$\(mktemp(\ -[dqu]+)*(\ /tmp/[A-Za-z0-9._-]*XXX+)?\)?$ ]] && return 1
   return 0
 }
 
@@ -313,6 +314,8 @@ _mstrip=$(printf '%s' "$_mm" | grep -o 'hook-bypass' | wc -l)
 shell_word() {
   local t="$1" i=0 n=${#1} c q="" d=0 bt=0
   WORD=""
+  # Bounded: past 4096 characters the word is cut short; the caller treats it as opaque.
+  (( n > 4096 )) && n=4096
   while (( i < n )); do
     c="${t:i:1}"
     if [[ -n "$q" ]]; then
@@ -335,11 +338,22 @@ shell_word() {
 # exactly a routine $(mktemp ...) (opaque_subst's exception) and a ${NAME} alone are plain.
 OPAQUE_VARS=""
 _rest="$COMMAND"
-while [[ "$_rest" =~ (^|[^A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)= ]]; do
+_n=0
+# NAME=, NAME+= and NAME[i]= all set NAME. An append (+=) or an array value `(...)` adds to
+# what the hook cannot know, so either is opaque.
+while [[ "$_rest" =~ (^|[^A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)(\[[^]]*\])?(\+?)= ]]; do
   _name="${BASH_REMATCH[2]}"
+  _app="${BASH_REMATCH[4]}"
   _rest="${_rest#*"${BASH_REMATCH[0]}"}"
+  # Bounded work: the hook timeout fails OPEN, so a command too large to judge is refused.
+  _n=$((_n + 1))
+  if (( _n > 200 )); then
+    echo "BLOCKED: Bash command has too many assignments for protect-sensitive.sh to check. Split it into shorter commands." >&2
+    exit 2
+  fi
   shell_word "$_rest"
   _v="$WORD"
+  if [[ -n "$_app" || "$_v" == '('* || "${#WORD}" -ge 4096 ]]; then OPAQUE_VARS+="$_name"$'\n'; continue; fi
   [[ "$_v" =~ ^\"(.*)\"$ ]] && _v="${BASH_REMATCH[1]}"
   [[ "$_v" == '$(mktemp'* ]] && ! opaque_subst "$_v" && [[ "$_v" == *')' && "${_v%)}" != *')'* ]] && continue
   while [[ "$_v" =~ ^(.*)\$\{[A-Za-z_][A-Za-z0-9_]*\}(.*)$ ]]; do _v="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"; done
@@ -2237,8 +2251,14 @@ fi
 
 # ── Edit|Write mode (the complete path) ──────────────────────────────────────
 [ -z "$FILE_PATH" ] && exit 0
+# The marker folder first: no exemption below may let an agent write its own marker.
+if in_marker_area "$FILE_PATH"; then
+  echo "BLOCKED: Editing the bypass-marker folder ~/.claude/hook-bypass: $FILE_PATH. Requires explicit user approval." >&2
+  exit 2
+fi
 marker_allows "$FILE_PATH" && exit 0
-# Skip non-executable Claude metadata (names may contain security terms).
-if [[ "$FILE_PATH" =~ /\.claude/(agents|skills|rules)/ ]] || [[ "$FILE_PATH" =~ ^\.claude/(agents|skills|rules)/ ]]; then exit 0; fi
+# Skip non-executable Claude metadata (names may contain security terms). A ".." segment
+# can leave the folder (.claude/skills/../../x), so such a path gets no exemption.
+if [[ "/$FILE_PATH/" != */../* ]] && { [[ "$FILE_PATH" =~ /\.claude/(agents|skills|rules)/ ]] || [[ "$FILE_PATH" =~ ^\.claude/(agents|skills|rules)/ ]]; }; then exit 0; fi
 check_or_die "$FILE_PATH" "Editing security-critical file: $FILE_PATH"
 exit 0

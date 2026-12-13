@@ -721,7 +721,12 @@ if [[ -n "$THREAD_ROWS" ]]; then
                             fail=1
                             ;;
                         *)
-                            if [[ "${CV_SKIP_EXISTENCE_CHECKS:-0}" != "1" ]]; then
+                            # The PR under review is not a companion to itself: its own
+                            # OPEN state would clear the finding with no separate fix.
+                            if [[ "$PR" =~ ^[0-9]+$ ]] && (( 10#$pr_ref == 10#$PR )); then
+                                echo "BLOCKING: companion evidence names this PR (#${pr_ref}); a companion is a separate pull request — ${loc}"
+                                fail=1
+                            elif [[ "${CV_SKIP_EXISTENCE_CHECKS:-0}" != "1" ]]; then
                                 # -R pins the repo: without it `gh` resolves against
                                 # cwd, which in a fork is the PARENT, so a companion
                                 # could name an upstream PR and pass. The URL check

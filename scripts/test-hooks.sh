@@ -22,7 +22,7 @@ ctx() { # ctx <hook> <event> <stdin-json> ; echoes "rc|additionalContext"; fails
   local hook="$1" ev="$2" in="$3" out err rc
   out="$(CLAUDE_PROJECT_DIR="${PROJ:-$TMP}" "$HOOK_BASH" "$HOOKS/$hook" <<<"$in" 2>"$TMP/ctx.err")"; rc=$?; err="$(cat "$TMP/ctx.err")"
   [[ -z "$err" ]] || fail "$hook: wrote to stderr, which Claude never sees on exit 0: $err"
-  if [ -n "$out" ]; then
+  if [[ -n "$out" ]]; then
     jq -e --arg ev "$ev" '.hookSpecificOutput.hookEventName == $ev and (.hookSpecificOutput.additionalContext|type=="string")' <<<"$out" >/dev/null \
       || fail "$hook: stdout is not hookSpecificOutput JSON for $ev: $out"
     out="$(jq -r '.hookSpecificOutput.additionalContext' <<<"$out")"
@@ -216,8 +216,11 @@ JSON
   real=$(pwd -P); key="${real#/}"; key="${key//_/_u}"; key="${key// /_w}"; key="${key//\//__}"
   MARKER=$("$HOOK_BASH" "$HOOKS/protect-sensitive.sh" --marker-path) || exit 42
   [[ "$MARKER" == "$HT/.claude/hook-bypass/$key/feature__test.txt" ]] || exit 42
-  # (a) Without a marker, a protected file is BLOCKED.
+  # (a) Without a marker, a protected file is BLOCKED -- also through the Claude-metadata
+  #     exemption, which a ".." can leave (.claude/skills/../../services/...).
   [[ "$(psrc)" == 2 ]] || exit 31
+  rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/.claude/skills/../../$ENTRY")" >/dev/null 2>&1 || rc=$?
+  [[ "$rc" == 2 ]] || exit 31
   # (b) A home marker entry (repo-relative path) ALLOWS the file, and the log names the marker.
   mkdir -p "$(dirname "$MARKER")" && echo "$ENTRY" > "$MARKER"
   err="$("$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/$ENTRY")" 2>&1 >/dev/null)"; rc=$?
@@ -278,8 +281,10 @@ JSON
   [[ "$(psrc)" == 0 ]] || exit 46
   # (j) The marker folder is protected even when the repository configures no patterns.
   printf '{}' > .claude/repo-config.json
-  rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$MARKER")" >/dev/null 2>&1 || rc=$?
-  [[ "$rc" == 2 ]] || exit 45
+  for w in "$MARKER" "$HT/.claude/skills/../hook-bypass/k/b.txt"; do
+    rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$w")" >/dev/null 2>&1 || rc=$?
+    [[ "$rc" == 2 ]] || exit 45
+  done
   rc=0; jq -cn --arg c 'echo x > ~/.claude/hook-bypass/k/feature__test.txt' "$BASH_INPUT" \
     | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
   [[ "$rc" == 2 ]] || exit 45
@@ -316,6 +321,8 @@ JSON
            'echo x > ${X:-$HOME/.claude/hook-by}pass/k' "f=\$'\\x7e/.claude/hook-bypass'; echo x > \$f/k" \
            'f=${HOME}$(printf /.claude/hook-by; printf pass); echo x > $f/k' \
            'f="x $(printf /.claude/hook-by; printf pass)"; echo x > ~$f/k' 'f=$(mktemp)/../../.claude/hook-$(echo by)pass; echo x > $f/k' \
+           'f=~/.claude; f+=/hook-by; f+=pass; echo x > $f/k/b.txt' 'f[0]=$(printf ~/.claude/hook-by; printf pass); echo x > $f/k' \
+           'f=$(mktemp -td); echo x > $f/k' \
            'ln -s ~/.claude/hook-bypass /tmp/ml && echo x > /tmp/ml/k/b.txt' \
            'ln -s ~/.claude /tmp/mc && echo x > /tmp/mc/hook-by*/k/b.txt'; do
     rc=0; jq -cn --arg c "$c" "$BASH_INPUT" \

@@ -211,6 +211,9 @@ run "BLOCK: deferred is never a disposition" 1 \
 run "BLOCK: companion with a non-numeric PR ref" 1 \
     "$(doc "$(thread true "$XBOT" "$BOT,$(human '<!-- cv-disposition: companion evidence: later -->')")" "$BOT_TOP,$RECON")"
 
+run "BLOCK: companion naming the PR under review" 1 \
+    "$(doc "$(thread true "$XBOT" "$BOT,$(human '<!-- cv-disposition: companion evidence: #999 -->')")" "$BOT_TOP,$RECON")"
+
 run "ok: companion with a well-formed PR ref" 0 \
     "$(doc "$(thread true "$XBOT" "$BOT,$(human '<!-- cv-disposition: companion evidence: #1234 -->')")" "$BOT_TOP,$RECON")"
 
