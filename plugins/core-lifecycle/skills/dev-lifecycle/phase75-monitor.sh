@@ -515,8 +515,7 @@ while :; do
   # below must evaluate these same responses for this poll.
   PR_VIEW=$(gh pr view "$PR" --json reviews,comments,statusCheckRollup 2>/dev/null) \
     && PR_COMMENTS=$(gh pr view "$PR" --json comments 2>/dev/null) \
-    # stdout on purpose: the Monitor tool delivers stdout lines as events.
-    || { echo "UNKNOWN: reviewer probe failed (auth, rate limit or a failed API call) — absence here is unobserved, not confirmed"; exit 2; }
+    || { echo "UNKNOWN: reviewer probe failed (auth, rate limit or a failed API call) — absence here is unobserved, not confirmed"; exit 2; }   # stdout on purpose: the Monitor tool delivers stdout lines as events
   VERIFIED_APPS=$( set -o pipefail
       { gh api --paginate "repos/{owner}/{repo}/issues/${PR}/comments" \
         && gh api --paginate "repos/{owner}/{repo}/pulls/${PR}/reviews"; } \
