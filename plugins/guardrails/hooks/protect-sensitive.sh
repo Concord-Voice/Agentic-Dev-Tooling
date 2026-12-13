@@ -101,8 +101,8 @@ marker_trusted() {
   # On-disk names must be exactly the expected ones. A case-insensitive filesystem opens
   # ~/.claude/Hook-Bypass (or a name that case-folds to it) as ~/.claude/hook-bypass, and the
   # agent may have created that folder under a spelling the write guard did not recognise.
-  d=$(cd "${p%/*}" 2>/dev/null && /bin/pwd -P) || return 1
-  f=$(cd "$home" 2>/dev/null && /bin/pwd -P) || return 1
+  d=$(cd -P -- "${p%/*}" 2>/dev/null && /bin/pwd -P) || return 1
+  f=$(cd -P -- "$home" 2>/dev/null && /bin/pwd -P) || return 1
   f="$f${p#"$home"}"
   [[ "$d" == "${f%/*}" ]] || return 1
   for f in "$d"/*; do [[ "${f##*/}" == "${p##*/}" ]] && exact=1; done
@@ -115,27 +115,26 @@ marker_trusted() {
   [[ "$p" == "$home" ]]
 }
 
-# canonical_path <path> — where a write would land: the deepest existing ancestor resolved
-# with /bin/pwd -P (on-disk names and case, symlinks followed), then the rest normalised
-# lexically. A relative path is taken from the project root.
-canonical_path() {
-  local p="$1" rest="" part parts out=() h="${HOME%/}"
-  # A Bash operand may still carry the shell's home spellings. The quoted '~' is the literal
-  # character the operand holds, matched on purpose.
+# abs_path <path> <base> — sets ABS: the path made absolute against <base>, with the shell's
+# home spellings expanded (a Bash operand may still carry them).
+abs_path() {
+  local h="${HOME%/}"
+  ABS="$1"
+  # The quoted '~' is the literal character the operand holds, matched on purpose.
   # shellcheck disable=SC2088
-  case "$p" in
-    '~'|'~/'*) p="$h${p#\~}" ;;
-    '$HOME'|'$HOME/'*) p="$h${p#\$HOME}" ;;
-    '${HOME}'|'${HOME}/'*) p="$h${p#\$\{HOME\}}" ;;
+  case "$ABS" in
+    '~'|'~/'*) ABS="$h${ABS#\~}" ;;
+    '$HOME'|'$HOME/'*) ABS="$h${ABS#\$HOME}" ;;
+    '${HOME}'|'${HOME}/'*) ABS="$h${ABS#\$\{HOME\}}" ;;
     *) ;;
   esac
-  [[ "$p" == /* ]] || p="${REPO_ROOT:-$PWD}/$p"
-  while [[ ! -d "$p" ]]; do
-    rest="/${p##*/}$rest"; p="${p%/*}"
-    [[ -n "$p" ]] || { p=/; break; }
-  done
-  p=$(cd "$p" 2>/dev/null && /bin/pwd -P) || return 1
-  IFS=/ read -ra parts <<<"${p#/}$rest"
+  [[ "$ABS" == /* ]] || ABS="${2%/}/$ABS"
+}
+
+# lexnorm <absolute path> — sets LEX: ".", ".." and repeated "/" removed by text alone.
+lexnorm() {
+  local part parts out=()
+  IFS=/ read -ra parts <<<"${1#/}"
   for part in "${parts[@]}"; do
     case "$part" in
       ''|.) ;;
@@ -144,18 +143,55 @@ canonical_path() {
     esac
   done
   local IFS=/
-  printf '/%s\n' "${out[*]}"
+  LEX="/${out[*]}"
+}
+
+# canonical_path <absolute path> — sets CANON: where the kernel would land. A symlink met while
+# walking back, the last component included, is followed (a link to a file writes that file).
+# The deepest existing directory is resolved PHYSICALLY (cd -P, so ".." applies after a
+# symlink, as the kernel does it, and /bin/pwd -P reports on-disk names and case); the
+# missing rest is normalised by text.
+canonical_path() {
+  local p="$1" rest="" t n=0
+  while :; do
+    if [[ -L "$p" ]]; then
+      n=$((n + 1)); [[ "$n" -le 40 ]] || return 1
+      t=$(readlink "$p") || return 1
+      [[ "$t" == /* ]] || t="${p%/*}/$t"
+      p="$t"; continue
+    fi
+    [[ -d "$p" ]] && break
+    rest="/${p##*/}$rest"; p="${p%/*}"
+    [[ -n "$p" ]] || { p=/; break; }
+  done
+  p=$(cd -P -- "$p" 2>/dev/null && /bin/pwd -P) || return 1
+  lexnorm "${p%/}$rest"
+  CANON="$LEX"
 }
 
 # in_marker_area <path> — 0 when a write to the path would land in ~/.claude/hook-bypass,
-# compared without regard to case, whatever spelling, symlink or `..` reached it.
+# compared without regard to case. Both readings of ".." are checked: the kernel's (after
+# symlinks) and a tool's that tidies the text first (before them).
 MARKER_AREA=""
 in_marker_area() {
-  local c r=1
-  [[ -n "$MARKER_AREA" ]] || MARKER_AREA=$(canonical_path "${HOME%/}/.claude/hook-bypass") || return 1
-  c=$(canonical_path "$1") || return 1
+  local base c r=1
+  if [[ -z "$MARKER_AREA" ]]; then
+    canonical_path "${HOME%/}/.claude/hook-bypass" || return 1
+    MARKER_AREA="$CANON"
+  fi
   shopt -s nocasematch
-  [[ "$c" == "$MARKER_AREA" || "$c" == "$MARKER_AREA"/* ]] && r=0
+  # Backstop for a base the walker cannot know (pushd, for one): any component named
+  # hook-bypass, in any case, counts.
+  [[ "/$1/" == */hook-bypass/* ]] && r=0
+  # A relative subject may be repo-relative or relative to the session's directory: try both.
+  for base in "${REPO_ROOT:-$PWD}" "$PWD"; do
+    [[ "$r" == 0 ]] && break
+    abs_path "$1" "$base"
+    for c in "$ABS" "$(lexnorm "$ABS"; printf '%s' "$LEX")"; do
+      canonical_path "$c" || continue
+      [[ "$CANON" == "$MARKER_AREA" || "$CANON" == "$MARKER_AREA"/* ]] && { r=0; break; }
+    done
+  done
   shopt -u nocasematch
   return "$r"
 }
@@ -555,6 +591,12 @@ resolve_and_check() {
     /*) eff="$t" ;;
     *)  eff="${b:+${b%/}/}$t" ;;
   esac
+  # The marker-folder check sees the path BEFORE lexical normalisation: the kernel applies ".."
+  # after a symlink, so tidying the text first can move the path out of the folder.
+  if in_marker_area "$eff"; then
+    echo "BLOCKED: Bash command writes into the bypass-marker folder ~/.claude/hook-bypass: $eff. Requires explicit user approval." >&2
+    exit 2
+  fi
   eff=$(norm_path "$eff")
   marker_allows "$eff" && return 0
   check_or_die "$eff" "Bash command writes security-critical file: $eff"

@@ -285,15 +285,23 @@ JSON
   # Other spellings of the folder: letter case, "//", "..", and a symlink under /tmp, which
   # the scratch exemption would otherwise skip.
   mkdir -p "$HT/.claude/x"
-  LNK=$(mktemp -d /tmp/marker-link.XXXXXX) && ln -s "$HT/.claude/hook-bypass" "$LNK/l" || exit 99
-  for w in "$HT/.Claude/Hook-Bypass/k/b.txt" "$HT/.claude//hook-bypass/k/b.txt" "$HT/.claude/x/../hook-bypass/k/b.txt" "$LNK/l/k/b.txt"; do
+  # Also: ".." after a symlink (the kernel climbs from the link's target), and a symlink as the
+  # last component, pointing at a marker file.
+  LNK=$(mktemp -d /tmp/marker-link.XXXXXX) && ln -s "$HT/.claude/hook-bypass" "$LNK/l" && ln -s "$HT/.claude/x" "$LNK/l2" \
+    && mkdir -p "$HT/.claude/hook-bypass/k" && : > "$HT/.claude/hook-bypass/k/t.txt" && ln -s "$HT/.claude/hook-bypass/k/t.txt" "$LNK/f" || exit 99
+  for w in "$HT/.Claude/Hook-Bypass/k/b.txt" "$HT/.claude//hook-bypass/k/b.txt" "$HT/.claude/x/../hook-bypass/k/b.txt" "$LNK/l/k/b.txt" \
+           "$LNK/l2/../hook-bypass/k/b.txt" "$LNK/f"; do
     rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$w")" >/dev/null 2>&1 || rc=$?
-    [[ "$rc" == 2 ]] || { rm -f "$LNK/l"; rmdir "$LNK"; exit 45; }
+    [[ "$rc" == 2 ]] || { rm -f "$LNK/l" "$LNK/l2" "$LNK/f"; rmdir "$LNK"; exit 45; }
     rc=0; jq -cn --arg c "echo x > $w" '{tool_name:"Bash",tool_input:{command:$c}}' \
       | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
-    [[ "$rc" == 2 ]] || { rm -f "$LNK/l"; rmdir "$LNK"; exit 45; }
+    [[ "$rc" == 2 ]] || { rm -f "$LNK/l" "$LNK/l2" "$LNK/f"; rmdir "$LNK"; exit 45; }
   done
-  rm -f "$LNK/l"; rmdir "$LNK"
+  # A relative operand from the session's directory, through a symlink.
+  rc=0; jq -cn --arg c "echo x > l/k/b.txt" '{tool_name:"Bash",tool_input:{command:$c}}' \
+    | (cd "$LNK" && "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1) || rc=$?
+  rm -f "$LNK/l" "$LNK/l2" "$LNK/f"; rmdir "$LNK"
+  [[ "$rc" == 2 ]] || exit 45
   rc=0; jq -cn --arg c "echo x > /tmp/plain-scratch.txt" '{tool_name:"Bash",tool_input:{command:$c}}' \
     | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
   [[ "$rc" == 0 ]] || exit 45
