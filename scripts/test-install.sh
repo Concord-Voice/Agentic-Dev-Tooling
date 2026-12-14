@@ -469,5 +469,11 @@ for case_json in \
 done
 jq -e '[.hooks.PreToolUse[].hooks[].command] | index("./my-hook.sh") != null' "$dups/.claude/settings.json" >/dev/null \
   || fail "dedupe dropped the adopter's own hook"
+# A narrower adopter entry in another spelling is widened, never left short of the base matcher.
+jq -n --arg a "./$ps" '{hooks:{PreToolUse:[{matcher:"Edit",hooks:[{type:"command",command:$a}]}]}}' > "$dups/.claude/settings.json"
+"$HERE/install.sh" claude --project "$dups" >/dev/null || fail "install over a narrow ./ hook entry failed"
+want=$(jq -r '.hooks.PreToolUse[] | select(any(.hooks[]; .command | test("protect-sensitive"))) | .matcher | split("|") | sort | join("|")' "$HERE/config/base.settings.json")
+got=$(jq -r '[.hooks.PreToolUse[] | select(any(.hooks[]; .command | test("protect-sensitive"))) | .matcher | split("|")[]] | unique | join("|")' "$dups/.claude/settings.json")
+[ "$got" = "$want" ] || fail "narrow ./ protect-sensitive entry covers $got, want $want"
 
 echo ok
