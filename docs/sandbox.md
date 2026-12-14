@@ -31,7 +31,7 @@ Some needs depend on one machine. Put them in `~/.claude/settings.json`, never i
     "enabled": true,
     "allowUnsandboxedCommands": false,
     "filesystem": {
-      "allowWrite": ["<real path of any symlinked scratch volume>", "<output of: getconf DARWIN_USER_TEMP_DIR>", "<home>/.docker/buildx"]
+      "allowWrite": ["<real path of any symlinked scratch volume>", "<output of: getconf DARWIN_USER_TEMP_DIR>", "<home>/.docker/buildx", "<parent folder of your checkouts>"]
     },
     "network": {
       "allowUnixSockets": ["<path of the Docker socket>", "<sandbox TMPDIR, for example /private/tmp/claude-<uid>>", "<parent folder of your checkouts>"]
@@ -44,6 +44,7 @@ Some needs depend on one machine. Put them in `~/.claude/settings.json`, never i
 - **`allowWrite` takes real paths.** An entry that passes through a symlink does not match. Enter the target and the sandbox allows writes through the link.
 - **`DARWIN_USER_TEMP_DIR`.** macOS `mktemp -d` with no template writes there, not to the sandbox `TMPDIR`.
 - **Sandbox `TMPDIR` socket.** Tests that create Unix sockets under the temp folder need it.
+- **Checkouts folder.** A linked worktree keeps its index and refs in the main checkout's `.git/worktrees/<name>`. When the session starts in the worktree, that folder is outside it, so `git commit` fails with `index.lock: Operation not permitted` unless the parent folder of your checkouts is writable. Claude Code still protects `.git/hooks` and `.git/config` inside it.
 - **Checkouts socket.** `git` with `core.fsmonitor` talks to its daemon over a socket inside `.git`. Without this entry, `git status` and hooks that call it fail in linked worktrees.
 - **Docker socket.** `docker`, `docker compose` and test scripts that call them need the socket, and `docker buildx` writes its state under `~/.docker/buildx`. Allow only that folder: the rest of `~/.docker` holds the client configuration and credential helper settings. See the residual risks.
 
