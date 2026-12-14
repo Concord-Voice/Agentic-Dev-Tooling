@@ -55,15 +55,17 @@ for f in "$HERE/config/base.settings.json" "$HERE/config/consumer-settings.examp
   jq -e "$MARKER_GUARD" "$f" >/dev/null || fail "marker-folder deny rule or sandbox denyWrite missing: $f"
 done
 # The shipped sandbox is on, retries outside it are off, and nothing in it reopens the marker
-# folder: no excluded command, no Unix socket (each one is machine-specific and can reach outside
-# the sandbox, so it belongs in user settings), no switch that turns a layer off, and no allowWrite
-# entry that covers ~/.claude or a folder of programs or downloaded tools that later run unsandboxed
-# with no integrity check (npx, Gradle wrapper and daemon, Playwright browsers, CocoaPods).
+# folder. Only the keys listed here may appear, so a new switch (an excluded command, a Unix
+# socket, a nested or weaker sandbox, auto-allow) fails until it is reviewed and added. The two
+# weakening switches it does ship, weaker network isolation and local binding, are named in
+# docs/sandbox.md. allowRead is exactly the committed env example, and no allowWrite entry covers
+# ~/.claude or a folder of programs or downloaded tools that later run unsandboxed with no
+# integrity check (npx, Gradle wrapper and daemon, Playwright browsers, CocoaPods).
 SANDBOX_POLICY='.sandbox.enabled == true and .sandbox.allowUnsandboxedCommands == false
-  and (.sandbox | has("excludedCommands") | not)
-  and (.sandbox.network | has("allowUnixSockets") or has("allowAllUnixSockets") | not)
-  and (.sandbox.filesystem | has("disabled") | not)
-  and ([.sandbox.filesystem.allowRead[]? | select(endswith(".example") | not)] | length == 0)
+  and ((.sandbox | keys) - ["enabled", "allowUnsandboxedCommands", "enableWeakerNetworkIsolation", "filesystem", "network"] | length == 0)
+  and ((.sandbox.filesystem | keys) - ["denyWrite", "allowRead", "allowWrite"] | length == 0)
+  and ((.sandbox.network | keys) - ["allowLocalBinding", "allowedDomains"] | length == 0)
+  and ((.sandbox.filesystem.allowRead // []) - ["./.env.example"] | length == 0)
   and ([.sandbox.filesystem.allowWrite[] | select(. == "~" or . == "~/" or startswith("~/.claude")
         or . == "~/go/bin" or startswith("~/.local") or startswith("/usr") or startswith("/opt")
         or . == "~/.npm" or startswith("~/.npm/_npx") or startswith("~/.gradle") or test("ms-playwright|CocoaPods"))] | length == 0)'

@@ -69,7 +69,8 @@
       "allowWrite": [
         "/tmp", "/private/tmp",
         "~/.npm/_cacache", "~/Library/Caches/electron", "~/.cache/pre-commit",
-        "~/go/pkg/mod", "~/Library/Caches/go-build", "~/Library/Caches/golangci-lint"
+        "~/go/pkg/mod", "~/Library/Caches/go-build", "~/Library/Caches/golangci-lint",
+        "~/.cache/go-build", "~/.cache/golangci-lint", "~/.cache/electron"
       ]
     },
     "network": {

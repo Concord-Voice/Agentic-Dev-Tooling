@@ -9,7 +9,7 @@
 | `enabled` | `true` | Shell commands run in the sandbox. |
 | `allowUnsandboxedCommands` | `false` | A failed command cannot retry with `dangerouslyDisableSandbox`. Without this, a retry escapes `denyWrite`. |
 | `filesystem.denyWrite` | `~/.claude/hook-bypass` | The hook-bypass marker folder. The sandbox enforces this for every sandboxed command and its children. |
-| `filesystem.allowWrite` | `/tmp`, `/private/tmp`, the npm content cache (`~/.npm/_cacache`), the Electron download cache, the pre-commit store, the Go module and build caches and the golangci-lint cache | Test suites write to hard-coded `/tmp` paths, and installs, builds and `pre-commit` write to these caches. Not listed: `~/.claude`, `~/.local`, `~/go/bin`, shell startup files, and caches of programs that later run with no integrity check (the `npx` cache, the Gradle wrapper and daemon, Playwright browsers, CocoaPods). |
+| `filesystem.allowWrite` | `/tmp`, `/private/tmp`, the npm content cache (`~/.npm/_cacache`), the Electron download cache, the pre-commit store, the Go module and build caches and the golangci-lint cache, at their macOS and Linux default paths | Test suites write to hard-coded `/tmp` paths, and installs, builds and `pre-commit` write to these caches. Not listed: `~/.claude`, `~/.local`, `~/go/bin`, shell startup files, and caches of programs that later run with no integrity check (the `npx` cache, the Gradle wrapper and daemon, Playwright browsers, CocoaPods). |
 | `filesystem.allowRead` | `./.env.example` | Claude Code applies `Read(...)` deny rules inside the sandbox too. A project that denies every `.env.*` file would otherwise hide its committed example from `detect-secrets` and `docker compose --env-file`. |
 | `enableWeakerNetworkIsolation` | `true` | On macOS, `gh`, Go and other tools that verify TLS through the system trust service fail without it, and `gh` reads its keyring token through the same service. |
 | `network.allowLocalBinding` | `true` | Tests start servers on localhost and connect to local Postgres, Redis and NATS. |
@@ -19,7 +19,7 @@ Arrays merge across settings scopes. Your user settings add to these lists. `ins
 
 Not set: `strictAllowlist`. It is honored only in user or managed settings, and when on it ignores the project's `allowedDomains` and the per-command domains that auto mode approves. A project cannot rely on it.
 
-The test in `scripts/test-install.sh` fails if the shipped block gains an excluded command, a Unix socket, a switch that turns part of the sandbox off, or an `allowWrite` entry under `~/.claude`, `~/.local`, `~/go/bin`, `/usr`, `/opt`, `~/.gradle`, the `npx` cache, Playwright or CocoaPods, or all of `~/.npm`.
+The test in `scripts/test-install.sh` fails if the shipped block gains any key it does not list (so an excluded command, a Unix socket or a new switch that weakens the sandbox fails until reviewed), an `allowRead` entry other than `./.env.example`, or an `allowWrite` entry under `~/.claude`, `~/.local`, `~/go/bin`, `/usr`, `/opt`, `~/.gradle`, the `npx` cache, Playwright or CocoaPods, or all of `~/.npm`.
 
 ## What stays in user settings
 
