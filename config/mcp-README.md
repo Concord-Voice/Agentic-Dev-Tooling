@@ -1,10 +1,12 @@
-# dev-tooling/mcp/ — Shared MCP server templates
+# config/ — Shared MCP server templates
 
 - `*.mcp.json` — committed, **SECRET-FREE** templates. Secrets use `${ENV_VAR}` expansion only.
 - `*.local.json` — gitignored (see `../.gitignore`). For machine-resolved variants ONLY; NEVER commit.
 
 ## sonarqube.mcp.json
 Stdio MCP server running the `mcp/sonarqube` Docker image against SonarCloud.
+
+The image is pinned by digest, because `mcp/sonarqube` publishes only a moving `latest` tag. To update it, read the current digest (`docker buildx imagetools inspect mcp/sonarqube:latest`), review the upstream changes, and replace the `@sha256:` value in the template.
 
 **Required (secret):** `SONARQUBE_TOKEN` — a SonarCloud **USER token** (not a project token).
 No default is set, so Claude Code refuses to start the server until it is exported.

@@ -67,8 +67,8 @@ substantive work), call mcp__ccd_session_mgmt__list_sessions. Then:
 
 2. COLLISION. If a live session shares this session's prNumber, branch, or
    cwd/worktree, it OWNS the code loop. send_message THAT PEER -- not the
-   supervisor -- with your arrival and goal, then DIVIDE or DEFER. Never race
-   commits (memory: two-sessions-one-pr-races).
+   supervisor -- with your arrival and goal, then DIVIDE or DEFER. Two
+   sessions committing to one branch race each other's pushes.
 
 3. COMPLETION. When this session's task finishes (merged, blocked, or handed
    back to the user), send_message the supervisor ONE final post: outcome,

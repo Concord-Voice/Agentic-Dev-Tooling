@@ -94,16 +94,13 @@ unset FIXTURE_STATE
 # Issue intake binds the policy to its specified repository and exact revision.
 export GH_REPO=other/fixture
 fleet_load_issue_config acme/example "$id"
-[[ "$RC_TRUSTED_REPO" == acme/example && "$RC_ISSUE_LINKAGE" == tasklist ]]
+[[ "$RC_TRUSTED_REPO" == acme/example && "$RC_ISSUE_LINKAGE" == native_rest ]]
 export FIXTURE_CONFIG='{"issue_creation":{"sub_issue_linkage":"native_rest"}}'
 fleet_load_issue_config acme/example "$id"
 [[ "$RC_ISSUE_LINKAGE" == native_rest ]]
 fleet_load_repo_config acme/example "$id"
 [[ -z "${RC_ISSUE_LINKAGE+x}" ]]
-export FIXTURE_CONFIG='{"issue_creation":{"sub_issue_linkage":"tasklist"}}'
-fleet_load_issue_config acme/example "$id"
-[[ "$RC_ISSUE_LINKAGE" == tasklist ]]
-for invalid in 'null' '{}' 'false' '"unknown"'; do
+for invalid in 'null' '{}' 'false' '"unknown"' '"tasklist"'; do
   FIXTURE_CONFIG="{\"issue_creation\":{\"sub_issue_linkage\":$invalid}}"
   if fleet_load_issue_config acme/example "$id" 2>/dev/null; then exit 1; fi
   [[ -z "${RC_TRUSTED_REPO+x}${RC_TRUSTED_CFG+x}${RC_ISSUE_LINKAGE+x}" ]]
@@ -112,7 +109,7 @@ export FIXTURE_CONFIG='{"issue_creation":null}'
 if fleet_load_issue_config acme/example "$id" 2>/dev/null; then exit 1; fi
 export FIXTURE_CONFIG='{"issue_creation":{}}'
 fleet_load_issue_config acme/example "$id"
-[[ "$RC_ISSUE_LINKAGE" == tasklist ]]
+[[ "$RC_ISSUE_LINKAGE" == native_rest ]]
 if fleet_load_issue_config other/fixture "$id"; then exit 1; fi
 [[ -z "${RC_TRUSTED_REPO+x}${RC_ISSUE_LINKAGE+x}" ]]
 if fleet_load_issue_config acme/example 5555555555555555555555555555555555555555; then exit 1; fi

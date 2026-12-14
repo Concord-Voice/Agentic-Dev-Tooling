@@ -116,11 +116,11 @@ def control(process, method):
             return reply["response"]
 
 
-def preflight(process, name, server):
+def preflight(process, name, server, model):
     init = control(process, "initialize")
     selected = [agent for agent in init.get("agents", []) if agent.get("name") == name]
     if (init.get("current_permission_mode") != "dontAsk" or len(selected) != 1
-            or selected[0].get("model") != "opus"):
+            or selected[0].get("model") != model):
         raise RuntimeError("Claude did not load the bound architect with automatic permission denial")
     while True:
         servers = control(process, "mcp_status").get("mcpServers", [])
@@ -180,12 +180,13 @@ def run(args):
         home = root / "home"
         home.mkdir()
         server = broker_config(snapshot)
-        process = subprocess.Popen(command(root, args.role, server, args.source_sha256), cwd=work,
+        argv = command(root, args.role, server, args.source_sha256)
+        process = subprocess.Popen(argv, cwd=work,
                                    env=client_environment(home, args.check), stdin=subprocess.PIPE,
                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
         try:
             signal.alarm(30)
-            preflight(process, args.role, server)
+            preflight(process, args.role, server, argv[argv.index("--model") + 1])  # the pin from the role file
             if args.check:
                 return "Ready: " + args.role + " (history, diff)"
             signal.alarm(1800)

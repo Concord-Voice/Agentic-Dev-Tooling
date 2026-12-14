@@ -21,5 +21,5 @@ In those cases, keep iterating until the block is resolved properly. A 3rd or 4t
 2. Read the bot's most recent review carefully. If the bot's `CHANGES_REQUESTED` state is from a previous commit and the bot has not re-reviewed yet, wait for re-review.
 3. If the bot's most recent review identifies a real finding → fix it and push. The soft commit-cap guideline does not apply.
 4. If the finding is a false positive → reply with empirical evidence (test output, demonstration, doc citation) and ask the developer to dismiss the review.
-5. If the finding is genuinely out-of-scope → use the deferral gate with a tracked follow-up issue and explicit developer dismissal.
+5. If the fix is real but disproportionate for this PR → open a companion PR now, with explicit developer approval, that lands before or with this one. Never a follow-up issue.
 6. **Never use `--admin` without explicit per-PR developer authorization for that specific bypass.**

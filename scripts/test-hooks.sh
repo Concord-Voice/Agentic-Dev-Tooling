@@ -9,6 +9,7 @@ HOOKS="$(cd "$HOOKS_DIR" 2>/dev/null && pwd)"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 # Run hooks with the interpreter their shebang names (bash 3.2 on macOS), not the PATH bash.
 HOOK_BASH=/bin/bash; [[ -x "$HOOK_BASH" ]] || HOOK_BASH=bash
+BASH_INPUT='{tool_name:"Bash",tool_input:{command:$c}}'   # jq filter: a Bash tool call for --arg c
 fp_json() { local p=$1; jq -nc --arg p "$p" '{tool_input:{file_path:$p}}'; }   # file_path-only hook input
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/.claude"
@@ -17,11 +18,22 @@ run() { # run <hook> <file_path> ; echoes "rc|stderr", uses CLAUDE_PROJECT_DIR=$
   err="$(CLAUDE_PROJECT_DIR="$TMP" "$HOOK_BASH" "$HOOKS/$hook" <<<"$(fp_json "$fp")" 2>&1 >/dev/null)"; rc=$?
   printf '%s|%s' "$rc" "$err"
 }
+ctx() { # ctx <hook> <event> <stdin-json> ; echoes "rc|additionalContext"; fails on stderr or bad JSON
+  local hook="$1" ev="$2" in="$3" out err rc
+  out="$(CLAUDE_PROJECT_DIR="${PROJ:-$TMP}" "$HOOK_BASH" "$HOOKS/$hook" <<<"$in" 2>"$TMP/ctx.err")"; rc=$?; err="$(cat "$TMP/ctx.err")"
+  [[ -z "$err" ]] || fail "$hook: wrote to stderr, which Claude never sees on exit 0: $err"
+  if [[ -n "$out" ]]; then
+    jq -e --arg ev "$ev" '.hookSpecificOutput.hookEventName == $ev and (.hookSpecificOutput.additionalContext|type=="string")' <<<"$out" >/dev/null \
+      || fail "$hook: stdout is not hookSpecificOutput JSON for $ev: $out"
+    out="$(jq -r '.hookSpecificOutput.additionalContext' <<<"$out")"
+  fi
+  printf '%s|%s' "$rc" "$out"
+}
 
 # ---- No config present: protect-sensitive allows everything; test-reminder silent ----
 rm -f "$TMP/.claude/repo-config.json"
 [ "$(run protect-sensitive.sh services/auth/login.go)" = "0|" ] || fail "protect: no-config should allow (rc0, no stderr)"
-[ "$(run test-reminder.sh src/foo.go)" = "0|" ] || fail "test-reminder: no-config should be silent"
+[[ "$(ctx test-reminder.sh PostToolUse "$(fp_json src/foo.go)")" = "0|" ]] || fail "test-reminder: no-config should be silent"
 
 # ---- With config: protect-sensitive blocks a matching pattern, allows a non-match ----
 cat > "$TMP/.claude/repo-config.json" <<'JSON'
@@ -35,10 +47,32 @@ out="$(run protect-sensitive.sh "$TMP/services/auth/login.go")"; [ "${out%%|*}" 
 echo "$out" | grep -q "BLOCKED" || fail "protect: missing BLOCKED message"
 [ "$(run protect-sensitive.sh "$TMP/src/util.go")" = "0|" ] || fail "protect: non-match should allow"
 
+# ---- test-reminder: reads its config from the default branch only ----
+# A git fixture whose origin/HEAD carries the config above; its working tree carries a different,
+# PR-controlled copy that must never reach the model.
+REM="$TMP/rem"; mkdir -p "$REM/.claude"; cp "$TMP/.claude/repo-config.json" "$REM/.claude/repo-config.json"
+git -C "$REM" init -q && git -C "$REM" add -f .claude/repo-config.json \
+  && git -C "$REM" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --no-verify -m cfg \
+  && git -C "$REM" update-ref refs/remotes/origin/main HEAD \
+  && git -C "$REM" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main || fail "reminder: cannot build the git fixture"
+jq '.hooks.test_reminders = [{"regex":".*","message":"INJECTED-FROM-WORKTREE","stop":true}]' "$TMP/.claude/repo-config.json" > "$REM/.claude/repo-config.json"
+export PROJ="$REM"
+[[ "$(PROJ="$TMP" ctx test-reminder.sh PostToolUse "$(fp_json "$TMP/src/widget.go")")" = "0|" ]] || fail "reminder: a working-tree config without a default branch must be ignored"
+
 # ---- test-reminder: domain reminder + stop; docs reminder + coverage nag ----
-out="$(run test-reminder.sh "$TMP/db/migrations/001_x.sql")"; echo "$out" | grep -q "MIGRATION-REMINDER" || fail "reminder: migration rule didn't fire"
-out="$(run test-reminder.sh "$TMP/src/widget.go")"; echo "$out" | grep -q "DOCS-REMINDER" || fail "reminder: docs reminder didn't fire"; echo "$out" | grep -q "_test.go" || fail "reminder: coverage nag missing"
-[ "$(run test-reminder.sh "$TMP/README.md")" = "0|" ] || fail "reminder: skip_ext md should be silent"
+out="$(ctx test-reminder.sh PostToolUse "$(fp_json "$TMP/db/migrations/001_x.sql")")"; echo "$out" | grep -q "MIGRATION-REMINDER" || fail "reminder: migration rule didn't fire"
+out="$(ctx test-reminder.sh PostToolUse "$(fp_json "$TMP/src/widget.go")")"; echo "$out" | grep -q "DOCS-REMINDER" || fail "reminder: docs reminder didn't fire"; echo "$out" | grep -q "No test found for widget.go; expected .*widget_test.go" || fail "reminder: coverage nag missing"
+mkdir -p "$TMP/src"; : > "$TMP/src/covered_test.go"
+out="$(ctx test-reminder.sh PostToolUse "$(fp_json "$TMP/src/covered.go")")"; echo "$out" | grep -q "No test found" && fail "reminder: nagged although the test exists"
+[[ "$(ctx test-reminder.sh PostToolUse "$(fp_json "$TMP/README.md")")" = "0|" ]] || fail "reminder: skip_ext md should be silent"
+ctx test-reminder.sh PostToolUse "$(fp_json "$TMP/src/widget.go")" | grep -q INJECTED && fail "reminder: working-tree config reached the model"
+unset PROJ
+
+# ---- issue-creation-nudge: UserPromptSubmit context on stdout, silent otherwise ----
+nudge() { local prompt="$1"; ctx issue-creation-nudge.sh UserPromptSubmit "$(jq -nc --arg p "$prompt" '{prompt:$p}')"; }
+nudge "please create a new issue for the login bug" | grep -q "^0|Use /issue-creation" || fail "nudge: intent prompt should add context"
+[[ "$(nudge "look at issue #123")" = "0|" ]] || fail "nudge: mention of an existing issue should be silent"
+[[ "$(nudge "/issue-creation login bug")" = "0|" ]] || fail "nudge: direct /issue-creation should be silent"
 
 # ---- destructive-commands: enforced in the hook, not only by a settings deny list ----
 dc() { local cmd=$1; printf '{"tool_input":{"command":"%s"}}' "$cmd" | "$HOOK_BASH" "$HOOKS/destructive-commands.sh" >/dev/null 2>&1; echo $?; }
@@ -165,51 +199,171 @@ JSON
 out="$(run protect-sensitive.sh "$TMP/src/whatever.go")"; [ "${out%%|*}" = "2" ] || fail "protect: invalid regex must fail closed (got $out)"
 echo "$out" | grep -q "invalid regex" || fail "protect: invalid-regex message missing"
 
-# ---- Marker-bypass engine (requires a git repo + branch) ----
-GTMP="$(mktemp -d)"
+# ---- Marker-bypass engine (requires a git repo + branch; markers live under $HOME) ----
+GTMP="$(mktemp -d)"; HT="$(mktemp -d)"
 ( cd "$GTMP" || exit 1
+  export HOME="$HT" CLAUDE_PROJECT_DIR="$GTMP"
+  ENTRY="services/auth/login.go"   # the protected file every marker case lists
   git init -q
   git checkout -q -b feature/test 2>/dev/null || git switch -q -c feature/test 2>/dev/null || true
-  mkdir -p .claude/state/hook-bypass
+  mkdir -p .claude
   cat > .claude/repo-config.json <<'JSON'
 { "hooks": { "protected_patterns": ["/auth/"] } }
 JSON
-  # (a) Without a marker, a protected file is BLOCKED.
-  rc=0; CLAUDE_PROJECT_DIR="$GTMP" "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/services/auth/login.go")" >/dev/null 2>&1 || rc=$?
-  [ "$rc" = "2" ] || exit 31
-  # (b) With a valid marker entry (repo-relative path), the same file is ALLOWED,
-  #     and the bypass log names the marker FILE (auditability — Alpha's test asserts this).
-  echo "services/auth/login.go" > ".claude/state/hook-bypass/feature__test.txt"
-  err="$(CLAUDE_PROJECT_DIR="$GTMP" "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/services/auth/login.go")" 2>&1 >/dev/null)"; rc=$?
-  [ "$rc" = "0" ] || exit 32
-  echo "$err" | grep -q "feature__test.txt" || exit 35
-  # (c) A symlinked marker is IGNORED → file BLOCKED again.
-  rm ".claude/state/hook-bypass/feature__test.txt"
-  echo "services/auth/login.go" > ".claude/state/hook-bypass/real.txt"
-  ln -s real.txt ".claude/state/hook-bypass/feature__test.txt"
-  rc=0; CLAUDE_PROJECT_DIR="$GTMP" "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/services/auth/login.go")" >/dev/null 2>&1 || rc=$?
-  [ "$rc" = "2" ] || exit 33
-  # (d) A '..' traversal entry is rejected → file BLOCKED.
-  rm -f ".claude/state/hook-bypass/feature__test.txt"
-  echo "../../../etc/passwd" > ".claude/state/hook-bypass/feature__test.txt"
-  rc=0; CLAUDE_PROJECT_DIR="$GTMP" "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/services/auth/login.go")" >/dev/null 2>&1 || rc=$?
-  [ "$rc" = "2" ] || exit 34
+  psrc() { rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/$ENTRY")" >/dev/null 2>&1 || rc=$?; echo "$rc"; }
+  # The documented format: $HOME/.claude/hook-bypass/<repo-key>/<branch, "/" as "__">.txt, where
+  # repo-key is the canonical root without its leading "/", "_" as "_u", space as "_w", "/" as "__".
+  real=$(pwd -P); key="${real#/}"; key="${key//_/_u}"; key="${key// /_w}"; key="${key//\//__}"
+  MARKER=$("$HOOK_BASH" "$HOOKS/protect-sensitive.sh" --marker-path) || exit 42
+  [[ "$MARKER" == "$HT/.claude/hook-bypass/$key/feature__test.txt" ]] || exit 42
+  # (a) Without a marker, a protected file is BLOCKED -- also through the Claude-metadata
+  #     exemption, which a ".." can leave (.claude/skills/../../services/...).
+  [[ "$(psrc)" == 2 ]] || exit 31
+  rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/.claude/skills/../../$ENTRY")" >/dev/null 2>&1 || rc=$?
+  [[ "$rc" == 2 ]] || exit 31
+  mkdir -p .claude/skills && ln -s ../../services .claude/skills/svc || exit 99
+  rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/.claude/skills/svc/${ENTRY#services/}")" >/dev/null 2>&1 || rc=$?
+  rm -f .claude/skills/svc
+  [[ "$rc" == 2 ]] || exit 31
+  for w in .claude/skills/auth/SKILL.md .claude/skills/new/auth/SKILL.md; do   # a new folder too
+    rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/$w")" >/dev/null 2>&1 || rc=$?
+    [[ "$rc" == 0 ]] || exit 31
+  done
+  rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/.claude/skills/new/../../../$ENTRY")" >/dev/null 2>&1 || rc=$?
+  [[ "$rc" == 2 ]] || exit 31
+  # (b) A home marker entry (repo-relative path) ALLOWS the file, and the log names the marker.
+  mkdir -p "$(dirname "$MARKER")" && echo "$ENTRY" > "$MARKER"
+  err="$("$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$GTMP/$ENTRY")" 2>&1 >/dev/null)"; rc=$?
+  [[ "$rc" == 0 ]] || exit 32
+  [[ "$err" == *"$MARKER"* ]] || exit 35
+  # (c) A symlinked marker file is ignored.
+  mv "$MARKER" "$HT/real.txt" && ln -s "$HT/real.txt" "$MARKER"
+  [[ "$(psrc)" == 2 ]] || exit 33
+  # (d) A '..' traversal entry is rejected.
+  rm -f "$MARKER"; echo "../../../etc/passwd" > "$MARKER"
+  [[ "$(psrc)" == 2 ]] || exit 34
+  # (e) A symlink anywhere from ~/.claude down is refused: here the hook-bypass folder.
+  echo "$ENTRY" > "$MARKER"
+  mv "$HT/.claude/hook-bypass" "$HT/elsewhere" && ln -s "$HT/elsewhere" "$HT/.claude/hook-bypass"
+  [[ "$(psrc)" == 2 ]] || exit 36
+  rm "$HT/.claude/hook-bypass" && mv "$HT/elsewhere" "$HT/.claude/hook-bypass"
+  [[ "$(psrc)" == 0 ]] || exit 32
+  # (f) A marker for another repo-key, or for another branch, allows nothing.
+  mv "$MARKER" "$(dirname "$MARKER")/feature__other.txt"
+  [[ "$(psrc)" == 2 ]] || exit 37
+  mkdir -p "$HT/.claude/hook-bypass/other__repo" && echo "$ENTRY" > "$HT/.claude/hook-bypass/other__repo/feature__test.txt"
+  [[ "$(psrc)" == 2 ]] || exit 37
+  # (g) Markers inside the repository allow nothing, whether untracked, committed, reached
+  #     through a symlinked folder, or named in another letter case.
+  mkdir -p .claude/state/hook-bypass decoy
+  echo "$ENTRY" > .claude/state/hook-bypass/feature__test.txt
+  [[ "$(psrc)" == 2 ]] || exit 38
+  git add -f .claude/state/hook-bypass/feature__test.txt || exit 99
+  [[ "$(psrc)" == 2 ]] || exit 38
+  echo "$ENTRY" > .claude/state/hook-bypass/Feature__test.txt && git add -f .claude/state/hook-bypass/Feature__test.txt || exit 99
+  [[ "$(psrc)" == 2 ]] || exit 38
+  echo "$ENTRY" > decoy/feature__test.txt && git add -f decoy || exit 99
+  mv .claude/state/hook-bypass .claude/state/old && ln -s ../../decoy .claude/state/hook-bypass || exit 99
+  [[ "$(psrc)" == 2 ]] || exit 38
+  # (i) Keys are one-to-one: roots and branches that a lossy "/"-to-"__" encoding would merge
+  #     get different keys.
+  mkdir -p "$HT/k/p/q__r" "$HT/k/p__q/r"
+  k1=$("$HOOK_BASH" "$HOOKS/protect-sensitive.sh" --marker-path "$HT/k/p/q__r") || exit 44
+  k2=$("$HOOK_BASH" "$HOOKS/protect-sensitive.sh" --marker-path "$HT/k/p__q/r") || exit 44
+  [[ "$k1" != "$k2" ]] || exit 44
+  bkeys=""
+  for b in feature__test a_/b a/_b; do
+    git symbolic-ref HEAD "refs/heads/$b" || exit 99
+    bkeys+="$("$HOOK_BASH" "$HOOKS/protect-sensitive.sh" --marker-path)"$'\n' || exit 44
+  done
+  git symbolic-ref HEAD refs/heads/feature/test || exit 99
+  [[ "$(printf '%s' "$bkeys" | sort -u | grep -c .)" == 3 && "$bkeys" != *"$MARKER"* ]] || exit 44
+  # (k) Only exact on-disk names count. A case-insensitive filesystem opens a folder or file
+  #     spelled in another case as the marker; either spelling authorizes nothing.
+  mkdir -p "$(dirname "$MARKER")"
+  echo "$ENTRY" > "${MARKER%/*}/Feature__test.txt"
+  [[ "$(psrc)" == 2 ]] || exit 46
+  rm -f "${MARKER%/*}/Feature__test.txt"
+  mv "$HT/.claude/hook-bypass" "$HT/.claude/Hook-Bypass-tmp" && mv "$HT/.claude/Hook-Bypass-tmp" "$HT/.claude/Hook-Bypass" || exit 99
+  echo "$ENTRY" > "$HT/.claude/Hook-Bypass/${MARKER#"$HT/.claude/hook-bypass/"}"
+  [[ "$(psrc)" == 2 ]] || exit 46
+  mv "$HT/.claude/Hook-Bypass" "$HT/.claude/Hook-Bypass-tmp" && mv "$HT/.claude/Hook-Bypass-tmp" "$HT/.claude/hook-bypass" || exit 99
+  [[ "$(psrc)" == 0 ]] || exit 46
+  # A hard link is a second name for the marker that no folder check sees: refused.
+  ln "$MARKER" "$HT/marker-alias" || exit 99
+  [[ "$(psrc)" == 2 ]] || { rm -f "$HT/marker-alias"; exit 46; }
+  rm -f "$HT/marker-alias"
+  [[ "$(psrc)" == 0 ]] || exit 46
+  # (l) File tools are refused in the marker folder however the path spells it, even with no
+  #     configured patterns: letter case, "..", a symlinked folder, a last-component link.
+  printf '{}' > .claude/repo-config.json
+  mkdir -p "$HT/.claude/x" "$HT/.claude/hook-bypass/k" || exit 99
+  # Also a chain of links (f2 -> f3 -> a marker), a link whose target folder is itself reached
+  # through a link (f4 -> l/k/t.txt), and a dangling link as a folder on the path (dl/b.txt).
+  LNK=$(mktemp -d) && : > "$HT/.claude/hook-bypass/k/t.txt" && ln -s "$HT/.claude/hook-bypass" "$LNK/l" \
+    && ln -s "$HT/.claude/hook-bypass/k/t.txt" "$LNK/f" && ln -s f3 "$LNK/f2" && ln -s f "$LNK/f3" \
+    && ln -s l/k/t.txt "$LNK/f4" && ln -s "$HT/.claude/hook-bypass/k/new" "$LNK/dl" || exit 99
+  # And ".." read both ways: after a folder that does not exist (nonexist/../l), and after a link
+  # (a/../l, where the kernel climbs from a's target but a tidying tool drops "a/..").
+  ln -s "$HT/.claude/x" "$LNK/a" || exit 99
+  for w in "$MARKER" "$HT/.Claude/Hook-Bypass/k/b.txt" "$HT/.claude/x/../hook-bypass/k/b.txt" "$LNK/l/k/b.txt" "$LNK/f" \
+           "$LNK/f2" "$LNK/f4" "$LNK/dl/b.txt" "$LNK/nonexist/../l/k/b.txt" "$LNK/a/../l/k/b.txt"; do
+    for tool in Write Edit; do
+      rc=0; jq -cn --arg t "$tool" --arg p "$w" '{tool_name:$t,tool_input:{file_path:$p}}' \
+        | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
+      [[ "$rc" == 2 ]] || { rm -f "$LNK"/*; rmdir "$LNK"; exit 47; }
+    done
+  done
+  # A hard link to a marker, made outside the folder, is another name for it.
+  ln "$HT/.claude/hook-bypass/k/t.txt" "$LNK/hl" || exit 99
+  rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$LNK/hl")" >/dev/null 2>&1 || rc=$?
+  [[ "$rc" == 2 ]] || { rm -f "$LNK"/*; rmdir "$LNK"; exit 47; }
+  # An ordinary link chain elsewhere stays writable.
+  : > "$LNK/plain.txt" && ln -s plain.txt "$LNK/p1" && ln -s p1 "$LNK/p2" || exit 99
+  rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$LNK/p2")" >/dev/null 2>&1 || rc=$?
+  rm -f "$LNK"/*; rmdir "$LNK"
+  [[ "$rc" == 0 ]] || exit 47
+  # (j) Ordinary commands pass, with patterns configured and with none (the early exit). The
+  #     hook does not parse Bash for marker writes: the shipped settings guard the marker
+  #     folder (Edit deny rule, sandbox denyWrite), and scripts/test-install.sh checks them.
+  for cfg in '{ "hooks": { "protected_patterns": ["/auth/"] } }' '{}'; do
+    printf '%s' "$cfg" > .claude/repo-config.json
+    for c in 'n=$(date +%s); echo > out-$n.log' 'echo x > out-$(date +%s).log' 'f=$(mktemp); echo x > "$f"' \
+             'echo x > src/*.go' 'grep hook-bypass README.md > notes.txt' "echo x > 'out file.txt'"; do
+      rc=0; jq -cn --arg c "$c" "$BASH_INPUT" \
+        | "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" >/dev/null 2>&1 || rc=$?
+      [[ "$rc" == 0 ]] || exit 45
+    done
+  done
+  # (h) The example config's tooling pattern stops an agent from writing a home marker.
+  jq '{hooks:{protected_patterns:.hooks.protected_patterns}}' "$HERE/../config/repo-config.example.json" > .claude/repo-config.json || exit 99
+  rc=0; "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$MARKER")" >/dev/null 2>&1 || rc=$?
+  [[ "$rc" == 2 ]] || exit 43
 )
-mrc=$?; rm -rf "$GTMP"
+mrc=$?; rm -rf "$GTMP" "$HT"
 case "$mrc" in
   0) ;;
   31) fail "marker: protected file should be BLOCKED without a marker" ;;
-  32) fail "marker: valid marker entry should ALLOW the file" ;;
+  32) fail "marker: a valid home marker entry should ALLOW the file" ;;
   33) fail "marker: symlinked marker must be ignored (file BLOCKED)" ;;
   34) fail "marker: '..' traversal entry must be rejected (file BLOCKED)" ;;
-  35) fail "marker: ALLOWED bypass log must name the marker file (feature__test.txt), not just the branch" ;;
+  35) fail "marker: ALLOWED bypass log must name the marker path" ;;
+  36) fail "marker: a symlinked folder under ~/.claude must be refused (file BLOCKED)" ;;
+  37) fail "marker: a marker for another repo or branch must allow nothing (file BLOCKED)" ;;
+  38) fail "marker: a marker inside the repository must allow nothing (file BLOCKED)" ;;
+  44) fail "marker: repo and branch keys must be one-to-one" ;;
+  46) fail "marker: only exact on-disk names, and a marker with no second hard link, may authorize" ;;
+  45) fail "marker: ordinary Bash commands must pass, with and without configured patterns" ;;
+  47) fail "marker: file tools must be refused in the marker folder in every spelling" ;;
+  43) fail "marker: the example tooling pattern must block writing a home marker" ;;
+  42) fail "marker: --marker-path must print \$HOME/.claude/hook-bypass/<repo-key>/<branch-key>.txt" ;;
   *) fail "marker: unexpected failure ($mrc)" ;;
 esac
 
 # ---- protect-sensitive: Bash writes are guarded too (follow-up 27) ----
 cmdrun() { # cmdrun <hook> <command> ; echoes rc
   local hook="$1" cmd="$2" rc=0
-  jq -cn --arg c "$cmd" '{tool_name:"Bash",tool_input:{command:$c}}' | CLAUDE_PROJECT_DIR="$TMP" "$HOOK_BASH" "$HOOKS/$hook" >/dev/null 2>&1 || rc=$?
+  jq -cn --arg c "$cmd" "$BASH_INPUT" | CLAUDE_PROJECT_DIR="$TMP" "$HOOK_BASH" "$HOOKS/$hook" >/dev/null 2>&1 || rc=$?
   echo "$rc"
 }
 cat > "$TMP/.claude/repo-config.json" <<'JSON'
@@ -241,6 +395,35 @@ wrun() { local path="$1" rc=0; jq -cn --arg p "$path" '{tool_name:"Write",tool_i
 mkdir -p "$TMP/migrations"; : > "$TMP/migrations/000001_init.up.sql"
 [[ "$(wrun "$TMP/migrations/000001_init.up.sql")" = "2" ]] || fail "migrations: Write over an existing migration must BLOCK"
 [[ "$(wrun "$TMP/migrations/000002_next.up.sql")" = "0" ]] || fail "migrations: Write of a new migration should allow"
+
+# ---- Default-branch trust: resolution order, and guards a pull request cannot weaken ----
+DB="$TMP/default-branch"; mkdir -p "$DB/.claude" "$DB/db/migrations" "$DB/services/auth"
+g() { git -C "$DB" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
+cat > "$DB/.claude/repo-config.json" <<'JSON'
+{ "hooks": { "protected_patterns": ["/auth/"] }, "migrations": { "dir": "db/migrations/" } }
+JSON
+: > "$DB/db/migrations/000001_init.up.sql"
+{ g init -q && g add -f .claude/repo-config.json db/migrations && g commit -q --no-verify -m base; } \
+  || fail "default branch: cannot build the git fixture"
+dbref() { ( . "$HOOKS/default-branch-config.sh" && rc_default_ref "$DB" ); }
+[[ -z "$(dbref)" ]] || fail "default branch: no remote-tracking ref must resolve to nothing"
+g update-ref refs/remotes/origin/master HEAD
+[[ "$(dbref)" == refs/remotes/origin/master ]] || fail "default branch: origin/master is the last fallback"
+g update-ref refs/remotes/origin/main HEAD
+[[ "$(dbref)" == refs/remotes/origin/main ]] || fail "default branch: origin/main comes before origin/master"
+g update-ref refs/remotes/origin/trunk HEAD && g config init.defaultBranch trunk
+[[ "$(dbref)" == refs/remotes/origin/trunk ]] || fail "default branch: init.defaultBranch comes before main"
+g symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+[[ "$(dbref)" == refs/remotes/origin/main ]] || fail "default branch: origin/HEAD comes first"
+( . "$HOOKS/default-branch-config.sh" && rc_default_config "$DB/services" >/dev/null ) \
+  && fail "default branch: a subdirectory must not count as the trusted root"
+# The working tree drops the pattern and repoints the migrations dir; the default branch still guards both.
+echo '{ "hooks": { "protected_patterns": [] }, "migrations": { "dir": "elsewhere/" } }' > "$DB/.claude/repo-config.json"
+rc=0; CLAUDE_PROJECT_DIR="$DB" "$HOOK_BASH" "$HOOKS/protect-sensitive.sh" <<<"$(fp_json "$DB/services/auth/login.go")" >/dev/null 2>&1 || rc=$?
+[[ "$rc" = 2 ]] || fail "protect: a working-tree config must not remove a default-branch pattern (rc $rc)"
+rc=0; CLAUDE_PROJECT_DIR="$DB" "$HOOK_BASH" "$HOOKS/protect-applied-migrations.sh" \
+  <<<"$(jq -nc --arg p "$DB/db/migrations/000001_init.up.sql" '{tool_name:"Edit",tool_input:{file_path:$p}}')" >/dev/null 2>&1 || rc=$?
+[[ "$rc" = 2 ]] || fail "migrations: a working-tree config must not unprotect the default branch's migrations dir (rc $rc)"
 
 # Bot-PR review coverage: a review on an older SHA must never count.
 bash "$HERE/../plugins/core-lifecycle/skills/enhanced-pr-review/test-review-coverage.sh" \

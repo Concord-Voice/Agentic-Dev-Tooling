@@ -6,7 +6,7 @@ command -v jq >/dev/null 2>&1 || { echo "FAIL: jq is required for $0" >&2; exit 
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SKILL_MD="$ROOT/plugins/release-ops/skills/feedback-triage/SKILL.md"
-ALPHA_SYNC_MD="$ROOT/plugins/release-ops/skills/feedback-triage/references/alpha-sync.md"
+TRACKER_SYNC_MD="$ROOT/plugins/release-ops/skills/feedback-triage/references/tracker-sync.md"
 
 readonly PUBLIC_REPO="example-org/public-feedback"
 readonly TRACKER_REPO="example-org/tracker-main"
@@ -38,8 +38,8 @@ extract_block_starting_with() {
 PHASE0_CODE="$(extract_block_starting_with '# Optional owning-repo map')"
 [[ -n "$PHASE0_CODE" ]] || fail "could not extract Phase 0 routing block from $SKILL_MD"
 
-PHASE6_CODE="$(extract_block_starting_with 'resolve_alpha_ref() {')"
-[[ -n "$PHASE6_CODE" ]] || fail "could not extract resolve_alpha_ref from $SKILL_MD"
+PHASE6_CODE="$(extract_block_starting_with 'resolve_tracker_ref() {')"
+[[ -n "$PHASE6_CODE" ]] || fail "could not extract resolve_tracker_ref from $SKILL_MD"
 
 # shellcheck disable=SC1090
 eval "$PHASE6_CODE"
@@ -117,33 +117,33 @@ assert_eq "$(CFG='{"feedback_triage":{"disclosure":"repo"}}' run_disclosure)" "r
 assert_eq "$(CFG='{"feedback_triage":{"disclosure":"Repo"}}' run_disclosure)" "internal" "a near-miss value must fall back to internal"
 assert_eq "$(CFG='{"feedback_triage":{"disclosure":"repos"}}' run_disclosure)" "internal" "a typo must fall back to internal"
 
-# 6. Phase 6 resolve_alpha_ref: owner/repo#N, repo#N, #N, and bare N
-# shellcheck disable=SC2034 # Read by resolve_alpha_ref.
+# 6. Phase 6 resolve_tracker_ref: owner/repo#N, repo#N, #N, and bare N
+# shellcheck disable=SC2034 # Read by resolve_tracker_ref.
 ME="trusted-bot"
 CANDS="$(printf '%s\n%s\n%s' "$TRACKER_REPO" "$CLIENT_REPO" "$OPS_REPO")"
 
-resolve_alpha_ref "${CLIENT_REPO}#45" "$TRACKER_REPO" "$CANDS" "$PUBLIC_REPO"
-assert_eq "${ALPHA_REPO}#${ALPHA_NUM}" "${CLIENT_REPO}#45" "owner/repo#N resolution failed"
+resolve_tracker_ref "${CLIENT_REPO}#45" "$TRACKER_REPO" "$CANDS" "$PUBLIC_REPO"
+assert_eq "${TRACKED_REPO}#${TRACKED_NUM}" "${CLIENT_REPO}#45" "owner/repo#N resolution failed"
 
-resolve_alpha_ref 'app-client#89' "$TRACKER_REPO" "$CANDS" "$PUBLIC_REPO"
-assert_eq "${ALPHA_REPO}#${ALPHA_NUM}" "${CLIENT_REPO}#89" "repo#N resolution failed"
+resolve_tracker_ref 'app-client#89' "$TRACKER_REPO" "$CANDS" "$PUBLIC_REPO"
+assert_eq "${TRACKED_REPO}#${TRACKED_NUM}" "${CLIENT_REPO}#89" "repo#N resolution failed"
 
-resolve_alpha_ref '#3692' "$TRACKER_REPO" "$CANDS" "$PUBLIC_REPO"
-assert_eq "${ALPHA_REPO}#${ALPHA_NUM}" "${TRACKER_REPO}#3692" "#N resolution failed"
+resolve_tracker_ref '#3692' "$TRACKER_REPO" "$CANDS" "$PUBLIC_REPO"
+assert_eq "${TRACKED_REPO}#${TRACKED_NUM}" "${TRACKER_REPO}#3692" "#N resolution failed"
 
-resolve_alpha_ref '4123' "$TRACKER_REPO" "$CANDS" "$PUBLIC_REPO"
-assert_eq "${ALPHA_REPO}#${ALPHA_NUM}" "${TRACKER_REPO}#4123" "bare N resolution failed"
+resolve_tracker_ref '4123' "$TRACKER_REPO" "$CANDS" "$PUBLIC_REPO"
+assert_eq "${TRACKED_REPO}#${TRACKED_NUM}" "${TRACKER_REPO}#4123" "bare N resolution failed"
 
 # 6b. Digit-leading repo basename parses as repo#N, not as a bare number
 DIGIT_CANDS="$(printf '%s\n%s' "$TRACKER_REPO" "example-org/3d-client")"
-resolve_alpha_ref '3d-client#89' "$TRACKER_REPO" "$DIGIT_CANDS" "$PUBLIC_REPO" || fail "3d-client#89 rejected"
-assert_eq "${ALPHA_REPO}#${ALPHA_NUM}" "example-org/3d-client#89" "digit-leading repo#N resolution failed"
+resolve_tracker_ref '3d-client#89' "$TRACKER_REPO" "$DIGIT_CANDS" "$PUBLIC_REPO" || fail "3d-client#89 rejected"
+assert_eq "${TRACKED_REPO}#${TRACKED_NUM}" "example-org/3d-client#89" "digit-leading repo#N resolution failed"
 
 INTERNAL_REF="internal#45"
 UPPER_URL="$(printf '%s' "$PUB_ISSUE_URL" | tr '[:lower:]' '[:upper:]')"
 OTHER_URL="https://github.com/${PUBLIC_REPO}/issues/50"
 gh_json() { local author="$1" body="$2"; jq -nc --arg a "$author" --arg b "$body" '{author:{login:$a},body:$b}'; }
-# shellcheck disable=SC2329 # Invoked by resolve_alpha_ref.
+# shellcheck disable=SC2329 # Invoked by resolve_tracker_ref.
 gh() {
   local group="$1" number_or_repo="${3:-}" repo_arg="${5:-}"
   case "$group" in
@@ -175,10 +175,10 @@ gh() {
     *) gh_json "trusted-bot" "unrelated" ;;
   esac
 }
-resolves() { resolve_alpha_ref "$INTERNAL_REF" "$TRACKER_REPO" "$CANDS" "$PUBLIC_REPO" "${1:-91}"; }
+resolves() { resolve_tracker_ref "$INTERNAL_REF" "$TRACKER_REPO" "$CANDS" "$PUBLIC_REPO" "${1:-91}"; }
 # 6c. internal#N resolves via the last-line Refs back-reference; zero or several matches fail closed
 resolves || fail "internal#45 rejected"
-assert_eq "${ALPHA_REPO}#${ALPHA_NUM}" "${CLIENT_REPO}#45" "internal#N resolution failed"
+assert_eq "${TRACKED_REPO}#${TRACKED_NUM}" "${CLIENT_REPO}#45" "internal#N resolution failed"
 if GH_BOTH=1 resolves; then fail "expected internal#N matching two trackers to fail closed"; fi
 if resolves 92; then fail "expected internal#N with no back-reference match to fail closed"; fi
 
@@ -206,7 +206,7 @@ if GH_CLIENT_BODY="$(printf 'Refs %s\nRefs %s\nnote: see above' "$PUB_ISSUE_URL"
 # 6d4. A public child that shares the parent's issue number carries Report:, not Refs, so only the parent binds
 CHILD_BODY="$(printf 'Task for the client\n\nReport: %s#91' "$PUBLIC_REPO")"
 GH_OPS_BODY="$CHILD_BODY" resolves || fail "a Report: child sharing the parent's number must not make the binding ambiguous"
-assert_eq "${ALPHA_REPO}#${ALPHA_NUM}" "${CLIENT_REPO}#45" "the parent must stay the resolved tracker"
+assert_eq "${TRACKED_REPO}#${TRACKED_NUM}" "${CLIENT_REPO}#45" "the parent must stay the resolved tracker"
 if GH_BOTH=1 resolves; then fail "a child with its own Refs line must still be ambiguous (the reason it must not carry one)"; fi
 
 # 6d5. Legacy binding: the Refs line mid-body fails the strict check, and the diagnostic names it without binding it
@@ -221,7 +221,7 @@ assert_eq "$(GH_CLIENT_BODY="Refs ${PUB_ISSUE_URL}0" ref_repair_candidates 45 "$
 
 # 6e. A sibling tracker that never reached issue N is absence; every other failure fails the resolution (with pipefail on or off)
 GH_OPS_ABSENT=1 resolves || fail "expected the exact not-found message to count as absence"
-assert_eq "${ALPHA_REPO}#${ALPHA_NUM}" "${CLIENT_REPO}#45" "absence in a sibling must not change the resolved tracker"
+assert_eq "${TRACKED_REPO}#${TRACKED_NUM}" "${CLIENT_REPO}#45" "absence in a sibling must not change the resolved tracker"
 if GH_OPS_404=1 resolves; then fail "a bare HTTP 404 (which also hides permission denials) must not count as absence"; fi
 if GH_OPS_FAIL=1 GH_BOTH=1 resolves; then fail "expected a failed candidate lookup to fail the resolution"; fi
 if ( set +o pipefail; GH_OPS_FAIL=1 GH_BOTH=1 resolves ); then fail "expected a failed lookup to fail the resolution when pipefail is off"; fi
@@ -241,31 +241,31 @@ if ( unset ME FT_ME; GH_CLIENT_AUTHOR="trusted-app" GH_API_USER="trusted-app[bot
 (
   unset ME FT_ME
   resolves || fail "internal#N must resolve the running identity itself"
-  GH_API_FAIL=1 resolve_alpha_ref '#3692' "$TRACKER_REPO" "$CANDS" "$PUBLIC_REPO" || fail "#N must not need the running identity"
-  GH_API_FAIL=1 resolve_alpha_ref 'app-client#89' "$TRACKER_REPO" "$CANDS" "$PUBLIC_REPO" || fail "repo#N must not need the running identity"
+  GH_API_FAIL=1 resolve_tracker_ref '#3692' "$TRACKER_REPO" "$CANDS" "$PUBLIC_REPO" || fail "#N must not need the running identity"
+  GH_API_FAIL=1 resolve_tracker_ref 'app-client#89' "$TRACKER_REPO" "$CANDS" "$PUBLIC_REPO" || fail "repo#N must not need the running identity"
   if GH_API_FAIL=1 resolves; then fail "internal#N with no resolvable identity must fail closed"; fi
 )
 
-# 7. Phase 6 resolve_alpha_ref fail-closed cases: $PUBLIC target, ambiguous basename, malformed ref
-if resolve_alpha_ref "${PUBLIC_REPO}#9" "$TRACKER_REPO" "$CANDS" "$PUBLIC_REPO"; then
-  fail "expected resolve_alpha_ref to reject PUBLIC repo"
+# 7. Phase 6 resolve_tracker_ref fail-closed cases: $PUBLIC target, ambiguous basename, malformed ref
+if resolve_tracker_ref "${PUBLIC_REPO}#9" "$TRACKER_REPO" "$CANDS" "$PUBLIC_REPO"; then
+  fail "expected resolve_tracker_ref to reject PUBLIC repo"
 fi
 
 AMBIG_CANDS="$(printf '%s\n%s\n%s' "$TRACKER_REPO" "$CLIENT_REPO" "other-org/app-client")"
-if resolve_alpha_ref 'app-client#10' "$TRACKER_REPO" "$AMBIG_CANDS" "$PUBLIC_REPO"; then
-  fail "expected resolve_alpha_ref to reject ambiguous repo#N basename across orgs"
+if resolve_tracker_ref 'app-client#10' "$TRACKER_REPO" "$AMBIG_CANDS" "$PUBLIC_REPO"; then
+  fail "expected resolve_tracker_ref to reject ambiguous repo#N basename across orgs"
 fi
 
 # 7b. Legacy owner/repo#N and repo#N never resolve outside $CANDIDATE_TRACKERS
-if resolve_alpha_ref "evil-org/other#5" "$TRACKER_REPO" "$CANDS" "$PUBLIC_REPO"; then
+if resolve_tracker_ref "evil-org/other#5" "$TRACKER_REPO" "$CANDS" "$PUBLIC_REPO"; then
   fail "expected owner/repo#N outside candidates to be rejected"
 fi
-if resolve_alpha_ref 'unknown-repo#5' "$TRACKER_REPO" "$CANDS" "$PUBLIC_REPO"; then
+if resolve_tracker_ref 'unknown-repo#5' "$TRACKER_REPO" "$CANDS" "$PUBLIC_REPO"; then
   fail "expected repo#N basename outside candidates to be rejected"
 fi
 
-if resolve_alpha_ref "${CLIENT_REPO}#abc" "$TRACKER_REPO" "$CANDS" "$PUBLIC_REPO"; then
-  fail "expected resolve_alpha_ref to reject non-numeric issue number"
+if resolve_tracker_ref "${CLIENT_REPO}#abc" "$TRACKER_REPO" "$CANDS" "$PUBLIC_REPO"; then
+  fail "expected resolve_tracker_ref to reject non-numeric issue number"
 fi
 
 # 8. Phase 4 idempotency search (the real block from SKILL.md, with a mocked gh)
@@ -313,8 +313,8 @@ export GH_SEARCH_JSON="$FULL_PAGE"
 assert_eq "$(run_phase4)" "0||" "a full page of results may be truncated and must fail the search"
 unset GH_SEARCH_JSON
 # 9. Regression guard: sub-issue linking must never force replace_parent
-if grep -q -- 'replace_parent' "$ALPHA_SYNC_MD"; then
-  fail "$ALPHA_SYNC_MD must not reference replace_parent when linking sub-issues"
+if grep -q -- 'replace_parent' "$TRACKER_SYNC_MD"; then
+  fail "$TRACKER_SYNC_MD must not reference replace_parent when linking sub-issues"
 fi
 
 # Exercise the filter that owns the trust boundary, using only synthetic metadata.

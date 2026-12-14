@@ -46,6 +46,21 @@ RULESYNC_TRACE="$tmp/rulesync-trace" PATH="$tmp/fake-bin:$PATH" \
 [ -d "$tmp/.claude/skills/dev-lifecycle" ] || fail "skills not installed"
 [ -d "$tmp/.claude/agents" ] || fail "agents not installed"
 jq -e '.hooks | length > 0' "$tmp/.claude/settings.json" >/dev/null || fail "hooks not wired"
+# The bypass-marker folder is guarded by settings, not by hook parsing: an Edit deny rule for
+# the file tools and a sandbox denyWrite for shell commands. Both shipped files carry both, and
+# so does a fresh install.
+MARKER_GUARD='(.permissions.deny | index("Edit(~/.claude/hook-bypass/**)") != null)
+  and (.sandbox.filesystem.denyWrite | index("~/.claude/hook-bypass") != null)'
+for f in "$HERE/config/base.settings.json" "$HERE/config/consumer-settings.example.json" "$tmp/.claude/settings.json"; do
+  jq -e "$MARKER_GUARD" "$f" >/dev/null || fail "marker-folder deny rule or sandbox denyWrite missing: $f"
+done
+jq -e '.sandbox | has("enabled") | not' "$tmp/.claude/settings.json" >/dev/null || fail "install set sandbox.enabled"
+# Claude Code matches no call against a Write(path), NotebookEdit(path) or MultiEdit(path) rule;
+# Edit(path) governs every file-writing tool. A shipped rule in that form protects nothing.
+DEAD_RULES='[.permissions // {} | .[]? | arrays | .[] | strings | select(test("^(Write|NotebookEdit|MultiEdit)\\("))] | length == 0'
+for f in "$HERE/config/base.settings.json" "$HERE/config/consumer-settings.example.json" "$tmp/.claude/settings.json"; do
+  jq -e "$DEAD_RULES" "$f" >/dev/null || fail "dead Write(...)-style permission rule in $f; use Edit(...)"
+done
 [ ! -d "$tmp/.claude/skills/supervise" ] || fail "fleet installed without --with-fleet"
 [ -f "$tmp/.claude/skills/verify-quality-gate/SKILL.md" ] || fail "verify-quality-gate skill not installed"
 
@@ -153,6 +168,7 @@ EOF
 
 hooks_before="$(jq -c '.hooks' "$tmp/.claude/settings.json")"
 pretooluse_before="$(jq '.hooks.PreToolUse | length' "$tmp/.claude/settings.json")"
+guard_before="$(jq -c '{permissions, sandbox}' "$tmp/.claude/settings.json")"
 
 # Idempotency: re-running claude install must not error and must not duplicate hook entries.
 "$HERE/install.sh" claude --project "$tmp"
@@ -161,6 +177,25 @@ hooks_after="$(jq -c '.hooks' "$tmp/.claude/settings.json")"
 pretooluse_after="$(jq '.hooks.PreToolUse | length' "$tmp/.claude/settings.json")"
 [ "$hooks_before" = "$hooks_after" ] || fail "re-running install.sh claude changed hook wiring"
 [ "$pretooluse_before" = "$pretooluse_after" ] || fail "re-running install.sh claude duplicated PreToolUse hook entries ($pretooluse_before -> $pretooluse_after)"
+[[ "$guard_before" == "$(jq -c '{permissions, sandbox}' "$tmp/.claude/settings.json")" ]] \
+  || fail "re-running install.sh claude changed permissions or sandbox"
+
+# permissions and sandbox are unioned into an existing project's settings: every project entry
+# is kept, missing base entries are added once, and the project's own sandbox.enabled stays.
+for enabled in false true; do
+  merge_target="$tmp/merge-$enabled"; mkdir -p "$merge_target/.claude"
+  jq -n --argjson e "$enabled" '{permissions: {allow: ["Bash(ls)"], deny: ["Bash(curl *)", "Edit(~/.claude/hook-bypass/**)"]},
+    sandbox: {enabled: $e, excludedCommands: ["docker"], filesystem: {denyWrite: ["~/secret"]}}}' > "$merge_target/.claude/settings.json"
+  "$HERE/install.sh" claude --project "$merge_target" >/dev/null || fail "install into a project with permissions and sandbox failed"
+  jq -e --argjson e "$enabled" --slurpfile base "$HERE/config/base.settings.json" '
+    .permissions.allow == ["Bash(ls)"]
+    and (.permissions.deny | index("Bash(curl *)") == 0)
+    and ([.permissions.deny[] | select(. == "Edit(~/.claude/hook-bypass/**)")] | length == 1)
+    and ($base[0].permissions.deny - .permissions.deny == [])
+    and .sandbox.enabled == $e and .sandbox.excludedCommands == ["docker"]
+    and .sandbox.filesystem.denyWrite == ["~/secret", "~/.claude/hook-bypass"]' \
+    "$merge_target/.claude/settings.json" >/dev/null || fail "permissions/sandbox merge (sandbox.enabled=$enabled): $(jq -c '{permissions, sandbox}' "$merge_target/.claude/settings.json")"
+done
 
 # copy() must never run `cp -R` against an existing destination directory (GNU/coreutils cp
 # nests the source inside it there, unlike BSD cp with a trailing-slash source -- reproduced on

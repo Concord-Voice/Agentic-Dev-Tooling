@@ -14,4 +14,4 @@ For PRs that require a forced version or metadata bump (e.g. because CI tooling 
 - Do NOT bump at PR-open as a "preventive" measure.
 - Defer the bump to the review-loop fix commit batch — bundle alongside whatever fixes the review subagents produce.
 - If the review loop produces no fix commits, bump as a standalone commit at the end of review — that single CI re-run is unavoidable but minimal compared to mid-flow cycles.
-- Mention the deferred bump in the PR body so reviewers know it is coming.
+- Mention the pending bump in the PR body so reviewers know it is coming.

@@ -17,7 +17,7 @@ the linked file for the full fact. Project-specific memory stays in the originat
 
 ## Review & workflow discipline
 
-- [Review: discovery before execution](review-discovery-vs-execution.md) — present findings/defer table and WAIT for approval before applying any fixes
+- [Review: discovery before execution](review-discovery-vs-execution.md) — three dispositions (fixed, rejected with reason, companion PR now); in interactive mode WAIT for approval before applying fixes
 - [Review process lifecycle](review-process.md) — Draft PR → CI → Ready → bot reviews → Claude review → merge; verify bot findings technically
 - [Wait for all bot reviews](wait-for-bot-reviews.md) — after marking PR ready, enumerate expected bot reviewers and wait for all to arrive
 - [Branch protection is not soft](branch-protection-discipline.md) — never `--admin` past a legitimate blocking bot review
@@ -58,7 +58,7 @@ the linked file for the full fact. Project-specific memory stays in the originat
 
 ## Project boards & sub-issues
 
-- [Board Done auto-closes issues](board-done-autoclose.md) — Projects v2 auto-closes the linked issue when Status→Done; post comments BEFORE the status change
+- [Board Done auto-closes issues](board-done-autoclose.md) — Status and issue state sync both ways by default; only Status→Done is destructive (fires while open); post comments BEFORE it
 - [Project auto-add unreliable](project-auto-add-unreliable.md) — Projects v2 auto-add silently skips items; the filter is UI-only and API-invisible — use manual-add fallback and verify
 - [PR CI merge-ref race](pr-ci-merge-ref-race.md) — within ~30 s of PR creation, actions/checkout may fail with a misleading "could not read Username" error; fix is `gh run rerun --failed`
 

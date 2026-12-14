@@ -22,9 +22,11 @@
 #     threads that received no reply at all. Keying on whether a human
 #     disposition exists clears the housekeeping and catches the silence.
 #
-#   Assertion 2 — deferral integrity: every `deferred` disposition names an
-#     issue that actually exists. A follow-up issue that was promised but never
-#     filed is an accepted finding wearing a deferral's clothes.
+#   Assertion 2 — no deferrals: the final dispositions are `accepted` (fixed
+#     here), `rejected` (with a reason) and `companion` (fixed now in a
+#     companion PR). A `companion` disposition must name a pull request that is
+#     open or merged; a promised PR that does not exist is an accepted finding
+#     with no fix. `deferred` always blocks.
 #
 #   Assertion 3 — reconciliation post: exactly one `<!-- cv-review-reconciliation -->`
 #     comment exists, authored by a repo member (not a bot — Assertion 1 fences
@@ -43,8 +45,9 @@
 #     gate prints "all threads resolved" over a review surface it never read.
 #
 # WHAT THIS PROVES, AND WHAT IT DOES NOT.
-#   Proves: a decision is recorded on each qualifying inline thread; that deferrals name issues that exist and are issues rather
-#   than PRs; and that a repo member — not a drive-by account — recorded them.
+#   Proves: a decision is recorded on each qualifying inline thread; that no
+#   thread is deferred; that companion dispositions name an open or merged pull
+#   request; and that a repo member — not a drive-by account — recorded them.
 #   It does NOT parse the reconciliation post's Decisions table or cross-check
 #   its Thread handles; the table is house format, the coverage clause is teeth.
 #   Does NOT prove a human made the decision. `gh` authenticates as the repo
@@ -128,7 +131,7 @@ if [[ "$MODE" == --formal-state ]]; then
     exit 0
 fi
 
-VALID_DISPOSITIONS="accepted rejected deferred undecided"
+VALID_DISPOSITIONS="accepted rejected companion undecided"
 # Set on the live path; may stay empty under CV_REVIEW_FIXTURE. Every use is
 # conditional, so an unset repo degrades to "no -R" rather than tripping set -u.
 OWNER=""
@@ -689,7 +692,11 @@ if [[ -n "$THREAD_ROWS" ]]; then
                 echo "BLOCKING: no human disposition — ${loc} (${bot}, resolved by ${resolved_by})" >&2
                 fail=1
                 ;;
-            accepted|rejected|deferred|undecided)
+            deferred)
+                echo "BLOCKING: 'deferred' is not a disposition — fix it here (accepted), reject it with a reason (rejected), or fix it now in a companion PR (companion evidence: #<PR>) — ${loc} (${bot})"
+                fail=1
+                ;;
+            accepted|rejected|companion|undecided)
                 if [[ -z "$evidence" ]]; then
                     echo "BLOCKING: disposition '${disp}' has no evidence: field — ${loc} (${bot})"
                     fail=1
@@ -700,47 +707,47 @@ if [[ -n "$THREAD_ROWS" ]]; then
                     # "nobody decided and nobody noticed"; undecided is "we know this
                     # is open and here is what it waits on". Distinguishing them is
                     # what stops an open question being mis-filed as rejected or
-                    # deferred just to clear the gate.
+                    # rejected just to clear the gate.
                     echo "BLOCKING (open): awaiting ${evidence} — ${loc} (${bot})"
                     fail=1
                     continue
                 fi
-                # Assertion 2 — a deferral is only a deferral if the issue exists.
-                if [[ "$disp" = "deferred" ]]; then
-                    issue="${evidence#\#}"
-                    case "$issue" in
+                # Assertion 2 — a companion fix is only a fix if the PR exists.
+                if [[ "$disp" = "companion" ]]; then
+                    pr_ref="${evidence#\#}"
+                    case "$pr_ref" in
                         ''|*[!0-9]*)
-                            echo "BLOCKING: deferred disposition needs 'evidence: #NNN', got '${evidence}' — ${loc}"
+                            echo "BLOCKING: companion disposition needs 'evidence: #NNN' (a pull request), got '${evidence}' — ${loc}"
                             fail=1
                             ;;
                         *)
-                            if [[ "${CV_SKIP_EXISTENCE_CHECKS:-0}" != "1" ]]; then
+                            # The PR under review is not a companion to itself: its own
+                            # OPEN state would clear the finding with no separate fix.
+                            if [[ "$PR" =~ ^[0-9]+$ ]] && (( 10#$pr_ref == 10#$PR )); then
+                                echo "BLOCKING: companion evidence names this PR (#${pr_ref}); a companion is a separate pull request — ${loc}"
+                                fail=1
+                            elif [[ "${CV_SKIP_EXISTENCE_CHECKS:-0}" != "1" ]]; then
                                 # -R pins the repo: without it `gh` resolves against
-                                # cwd, which in a fork is the PARENT, so a deferral
-                                # could name an upstream issue and pass. `--json
-                                # number,url` then confirms it is an ISSUE, not a PR
-                                # — `gh issue view` succeeds on a PR number, so
-                                # `deferred evidence: #<some PR>` used to satisfy
-                                # "the issue exists".
-                                # GitHub can hide an inaccessible issue behind the same
-                                # not-found response as an absent issue. Both require
-                                # verification before a deferral can pass.
-                                ISSUE_RC=0
+                                # cwd, which in a fork is the PARENT, so a companion
+                                # could name an upstream PR and pass. The URL check
+                                # confirms a pull request; the state check rejects a
+                                # PR closed without merging.
+                                PR_RC=0
                                 if [[ -n "$OWNER" ]] && [[ -n "$REPO" ]]; then
-                                    ISSUE_OUT=$(gh issue view "$issue" -R "${OWNER}/${REPO}" --json url --jq '.url' 2>&1) || ISSUE_RC=$?
+                                    PR_OUT=$(gh pr view "$pr_ref" -R "${OWNER}/${REPO}" --json url,state --jq '.url + " " + .state' 2>&1) || PR_RC=$?
                                 else
-                                    ISSUE_OUT=$(gh issue view "$issue" --json url --jq '.url' 2>&1) || ISSUE_RC=$?
+                                    PR_OUT=$(gh pr view "$pr_ref" --json url,state --jq '.url + " " + .state' 2>&1) || PR_RC=$?
                                 fi
-                                case "${ISSUE_RC}:${ISSUE_OUT}" in
-                                    0:*/issues/*) ;;
-                                    0:*/pull/*)
-                                        echo "BLOCKING: deferred to #${issue}, which is a pull request, not an issue — ${loc}" >&2
+                                case "${PR_RC}:${PR_OUT}" in
+                                    0:*/pull/*" OPEN"|0:*/pull/*" MERGED") ;;
+                                    0:*/pull/*" CLOSED")
+                                        echo "BLOCKING: companion PR #${pr_ref} was closed without merging — ${loc}" >&2
                                         fail=1 ;;
                                     0:*)
-                                        printf "BLOCKING: deferred to #%s resolved to an unexpected URL '%s' — %s\n" "$issue" "$ISSUE_OUT" "$loc" >&2
+                                        printf "BLOCKING: companion #%s resolved to an unexpected result '%s' — %s\n" "$pr_ref" "$PR_OUT" "$loc" >&2
                                         fail=1 ;;
-                                    *)  echo "STOP: could not verify issue #${issue} (${loc}): ${ISSUE_OUT}" >&2
-                                        echo "      A transport or auth failure is not a missing issue. UNKNOWN, not clean." >&2
+                                    *)  echo "STOP: could not verify companion PR #${pr_ref} (${loc}): ${PR_OUT}" >&2
+                                        echo "      A transport or auth failure is not a missing PR. UNKNOWN, not clean." >&2
                                         exit 2 ;;
                                 esac
                             fi
