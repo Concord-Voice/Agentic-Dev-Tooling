@@ -51,7 +51,7 @@ Never allow sockets under all of `/tmp`. SSH control masters and other privilege
 
 ## Exclusions and ask rules
 
-The shipped settings exclude no command. If a machine needs one, exclude only the narrow command, and pair every subcommand that changes state with a `permissions.ask` rule. Ask rules prompt even in auto mode. An exclusion applies only when the whole call is that command. `cd x && cmd`, redirections, pipes and subshells keep the call sandboxed. An excluded command runs with no sandbox at all.
+The shipped settings exclude no command. If a machine needs one, exclude only the narrow command, and pair every subcommand that changes state with a `permissions.ask` rule. Ask rules prompt even in auto mode. An exclusion applies only when the whole call is that command. `cd x && cmd`, redirections, pipes and subshells keep the call sandboxed. An excluded command runs with no sandbox at all. A chained call runs the excluded tool inside the sandbox, where it can fail quietly: a tool that cannot reach its own socket may report a false state and still exit 0. Make each excluded tool exit non-zero when the sandbox refuses its socket or connection, and run it on its own.
 
 Example, for an SSH helper that needs its control socket and raw TCP:
 
