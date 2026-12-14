@@ -80,7 +80,7 @@
     "sha256": "72cb1238df8c238267713845aea358d6a2665e88962d4ed583d941f0a419b668"
   },
   "enhanced-pr-review/review-coverage.sh": {
-    "sha256": "319788f79962735395fbdc6e1bc93a60991dedbd23d99f2806047d0c2004869c",
+    "sha256": "03cd84b9d7265ab62849b5c3482281eb1156d4f31b90ccd318e0b1ed4b4f44ca",
     "edits": [
       [63, 67, "[[ -z \"${CV_COVERAGE_FIXTURE:-}\" && \"$PR\" != 0 ]] || unknown \"live PR coverage required\""],
       [70, 84, "  cfg_loader=\"$(cd \"$(dirname \"${BASH_SOURCE[0]}\")/../_shared\" && pwd -P)/repo-config.sh\" || unknown \"verified config loader unavailable\"\n  source \"$cfg_loader\" && fleet_load_repo_config \"$repo\" \"${3:-}\" || unknown \"cannot verify default-commit configuration\"\n  config=\"$RC_TRUSTED_CFG\""],

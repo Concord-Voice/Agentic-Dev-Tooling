@@ -12,8 +12,6 @@
 #     .claude/repo-config.json `.review_coverage.reviewer_bots`. A login on the default branch's
 #     `.bots[]` roster (exact `.login`, or a case-insensitive `.match` substring) is a bot here
 #     even when GitHub types it `User` (a machine-user account), so it needs the allowlist too.
-#     A Copilot COMMENTED review counts only with a top-level inline comment or a "reviewed N
-#     out of M changed files" body with N >= 1; its quota and too-large notices reviewed nothing.
 #     A review whose body is a refusal (Copilot's "wasn't able to review any files", or the
 #     roster entry's `decline_pattern` / `ack_pattern`) does not count. Other bots do not count —
 #     a code-scanning bot's review is an alert, not a review — and neither does a drive-by
