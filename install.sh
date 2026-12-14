@@ -492,7 +492,10 @@ imports_cmd() {
 }
 
 if [[ "$AGENTS_ONLY" == 1 ]]; then
-  case "$PLATFORM" in claude|codex|copilot|antigravity) ;; *) echo "--agents-only requires claude, codex, copilot or antigravity" >&2; exit 2 ;; esac
+  case "$PLATFORM" in
+    claude|codex|copilot|antigravity) ;;
+    *) echo "--agents-only requires claude, codex, copilot or antigravity" >&2; exit 2 ;;
+  esac
   if [[ "$USER_SCOPE" == 1 || "$WITH_FLEET" == 1 ]]; then
     echo "--agents-only installs project profiles; --user and --with-fleet are incompatible" >&2; exit 2
   fi

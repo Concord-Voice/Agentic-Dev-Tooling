@@ -17,7 +17,10 @@ list_consumers() {
   local org d base abs; org="$(dirname "$MASTER")"
   for d in "$org"/* "$org"/.*; do
     [ -d "$d" ] || continue
-    base="$(basename "$d")"; case "$base" in .|..) continue ;; esac
+    base="$(basename "$d")"
+    case "$base" in
+      .|..) continue ;;
+    esac
     { [ -d "$d/.git" ] || [ -f "$d/.git" ]; } || continue   # is a git repo
     [ -d "$d/.claude" ] || continue                         # is a wired consumer
     abs="$(cd "$d" && pwd)"; [ "$abs" = "$MASTER" ] && continue

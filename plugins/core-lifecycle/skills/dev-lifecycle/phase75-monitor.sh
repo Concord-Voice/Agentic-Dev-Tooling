@@ -171,7 +171,13 @@ if [[ -n "$HEAD_MOVED" ]]; then
   { mkdir -p "$(dirname "$STATE")" && printf 'READY_ISO=%s\nREADY_HEAD=%s\n' "$READY_ISO" "$HEAD_SHA" >> "$STATE"; } \
     || { echo "UNKNOWN: could not record the re-anchored cutoff in $STATE — refusing to wait on an unrecorded cutoff"; exit 2; }
 fi
-WINDOW=${WINDOW:-$( [[ -n "${READY_AT:-}" ]] && echo $(( 600 - ( $(date +%s) - READY_AT ) )) || echo 600 )}
+if [[ -z "${WINDOW:-}" ]]; then
+  WINDOW=600
+  if [[ -n "${READY_AT:-}" ]]; then
+    now=$(date +%s)
+    WINDOW=$(( 600 - now + READY_AT ))
+  fi
+fi
 # A non-positive remainder means the first window is already spent — the STOP-and-resummon
 # condition from the decision table, NOT a one-second window; clamping it to 1 would report a
 # false timeout instantly. But do not exit on it either: exiting without querying reported a
@@ -181,7 +187,8 @@ WINDOW=${WINDOW:-$( [[ -n "${READY_AT:-}" ]] && echo $(( 600 - ( $(date +%s) - R
 # the loop check arrivals exactly once and then hit its deadline test, which still emits the
 # STOP-and-resummon timeout whenever anyone is genuinely missing.
 # WINDOW may come from the caller: accept only plain digits, so `[[`/`$(( ))` never evaluate it as an expression.
-if [[ "$WINDOW" =~ ^[0-9]{1,9}$ ]]; then WINDOW=$((10#$WINDOW)); else WINDOW=0; fi
+# Strip leading zeros so the digits never read as octal (Semgrep cannot parse a base prefix).
+if [[ "$WINDOW" =~ ^[0-9]{1,9}$ ]]; then WINDOW=${WINDOW#"${WINDOW%%[!0]*}"}; WINDOW=${WINDOW:-0}; else WINDOW=0; fi
 
 # The wait set comes from the ROSTER, not from a pair of logins typed into a regex. Hardcoding
 # `gitar|coderabbit` released Phase 8 while `chatgpt-codex-connector` and `sonarqubecloud` were
