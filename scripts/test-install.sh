@@ -63,6 +63,7 @@ SANDBOX_POLICY='.sandbox.enabled == true and .sandbox.allowUnsandboxedCommands =
   and (.sandbox | has("excludedCommands") | not)
   and (.sandbox.network | has("allowUnixSockets") or has("allowAllUnixSockets") | not)
   and (.sandbox.filesystem | has("disabled") | not)
+  and ([.sandbox.filesystem.allowRead[]? | select(endswith(".example") | not)] | length == 0)
   and ([.sandbox.filesystem.allowWrite[] | select(. == "~" or . == "~/" or startswith("~/.claude")
         or . == "~/go/bin" or startswith("~/.local") or startswith("/usr") or startswith("/opt")
         or . == "~/.npm" or startswith("~/.npm/_npx") or startswith("~/.gradle") or test("ms-playwright|CocoaPods"))] | length == 0)'

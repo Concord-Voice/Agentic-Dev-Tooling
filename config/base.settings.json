@@ -25,6 +25,7 @@
     "enableWeakerNetworkIsolation": true,
     "filesystem": {
       "denyWrite": ["~/.claude/hook-bypass"],
+      "allowRead": ["./.env.example"],
       "allowWrite": [
         "/tmp", "/private/tmp",
         "~/.npm/_cacache", "~/Library/Caches/electron", "~/.cache/pre-commit",
