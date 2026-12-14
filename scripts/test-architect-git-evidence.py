@@ -17,7 +17,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import architect_git_evidence as evidence
 
 
-def linux_boundary_unavailable():
+def native_boundary_unavailable():
+    if sys.platform == "darwin":
+        # Seatbelt refuses a nested profile, so inside an outer sandbox (for example a sandboxed
+        # Claude Code shell) the fail-closed path is the one to test.
+        result = subprocess.run(["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)", "/usr/bin/true"],
+                                capture_output=True, env={"LC_ALL": "C"}, timeout=5, text=True)
+        if result.returncode:
+            if "operation not permitted" in result.stderr.lower():
+                return "macOS refuses a nested Seatbelt profile: " + result.stderr.strip()
+            raise RuntimeError("independent sandbox-exec preflight failed: " + result.stderr.strip())
+        return None
     if sys.platform != "linux":
         return None
     if not Path("/usr/bin/bwrap").is_file():
@@ -74,7 +84,7 @@ class GitFixtureMixin:
 class GitEvidenceTests(GitFixtureMixin, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        reason = linux_boundary_unavailable()
+        reason = native_boundary_unavailable()
         if reason:
             if os.environ.get("ARCHITECT_REQUIRE_LINUX_SANDBOX") == "1":
                 raise RuntimeError("required native Linux sandbox unavailable: " + reason)
@@ -276,8 +286,8 @@ class BoundaryTests(GitFixtureMixin, unittest.TestCase):
             self.prepare()
         self.assertFalse(self.snapshot.exists())
 
-    def test_unavailable_linux_guest_refuses_snapshot(self):
-        reason = linux_boundary_unavailable()
+    def test_unavailable_native_boundary_refuses_snapshot(self):
+        reason = native_boundary_unavailable()
         if not reason:
             self.skipTest("native sandbox available; live positive and denial tests run")
         with self.assertRaises((OSError, RuntimeError)):

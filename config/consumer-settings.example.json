@@ -60,8 +60,25 @@
     ]
   },
   "sandbox": {
+    "enabled": true,
+    "allowUnsandboxedCommands": false,
+    "enableWeakerNetworkIsolation": true,
     "filesystem": {
-      "denyWrite": ["~/.claude/hook-bypass"]
+      "denyWrite": ["~/.claude/hook-bypass"],
+      "allowWrite": [
+        "/tmp", "/private/tmp",
+        "~/.npm/_cacache", "~/Library/Caches/electron", "~/.cache/pre-commit",
+        "~/go/pkg/mod", "~/Library/Caches/go-build", "~/Library/Caches/golangci-lint"
+      ]
+    },
+    "network": {
+      "allowLocalBinding": true,
+      "allowedDomains": [
+        "github.com", "api.github.com", "codeload.github.com", "objects.githubusercontent.com",
+        "raw.githubusercontent.com", "release-assets.githubusercontent.com",
+        "registry.npmjs.org", "proxy.golang.org", "sum.golang.org", "pypi.org", "files.pythonhosted.org",
+        "sonarcloud.io", "semgrep.dev", "electronjs.org", "artifacts.electronjs.org"
+      ]
     }
   },
   "hooks": {

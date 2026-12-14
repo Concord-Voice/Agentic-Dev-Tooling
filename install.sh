@@ -267,7 +267,8 @@ install_claude() {
     # is never dropped and an adopter sandbox.enabled is never changed.
     def union_merge($b; $a):
       if ($a | type) == "object" and ($b | type) == "object" then
-        reduce ((($b | keys) + ($a | keys)) | unique)[] as $k ({};
+        # Keep the adopter key order and append base-only keys, so a re-run is byte-stable.
+        reduce (($a | keys_unsorted) + (($b | keys_unsorted) - ($a | keys_unsorted)))[] as $k ({};
           .[$k] = (if ($a | has($k)) and ($b | has($k)) then union_merge($b[$k]; $a[$k])
                    elif ($a | has($k)) then $a[$k] else $b[$k] end))
       elif ($a | type) == "array" and ($b | type) == "array" then $a + (($b - $a) | unique)

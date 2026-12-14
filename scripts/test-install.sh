@@ -54,7 +54,21 @@ MARKER_GUARD='(.permissions.deny | index("Edit(~/.claude/hook-bypass/**)") != nu
 for f in "$HERE/config/base.settings.json" "$HERE/config/consumer-settings.example.json" "$tmp/.claude/settings.json"; do
   jq -e "$MARKER_GUARD" "$f" >/dev/null || fail "marker-folder deny rule or sandbox denyWrite missing: $f"
 done
-jq -e '.sandbox | has("enabled") | not' "$tmp/.claude/settings.json" >/dev/null || fail "install set sandbox.enabled"
+# The shipped sandbox is on, retries outside it are off, and nothing in it reopens the marker
+# folder: no excluded command, no Unix socket (each one is machine-specific and can reach outside
+# the sandbox, so it belongs in user settings), no switch that turns a layer off, and no allowWrite
+# entry that covers ~/.claude or a folder of programs or downloaded tools that later run unsandboxed
+# with no integrity check (npx, Gradle wrapper and daemon, Playwright browsers, CocoaPods).
+SANDBOX_POLICY='.sandbox.enabled == true and .sandbox.allowUnsandboxedCommands == false
+  and (.sandbox | has("excludedCommands") | not)
+  and (.sandbox.network | has("allowUnixSockets") or has("allowAllUnixSockets") | not)
+  and (.sandbox.filesystem | has("disabled") | not)
+  and ([.sandbox.filesystem.allowWrite[] | select(. == "~" or . == "~/" or startswith("~/.claude")
+        or . == "~/go/bin" or startswith("~/.local") or startswith("/usr") or startswith("/opt")
+        or . == "~/.npm" or startswith("~/.npm/_npx") or startswith("~/.gradle") or test("ms-playwright|CocoaPods"))] | length == 0)'
+for f in "$HERE/config/base.settings.json" "$HERE/config/consumer-settings.example.json" "$tmp/.claude/settings.json"; do
+  jq -e "$SANDBOX_POLICY" "$f" >/dev/null || fail "sandbox policy not as shipped: $f"
+done
 # Claude Code matches no call against a Write(path), NotebookEdit(path) or MultiEdit(path) rule;
 # Edit(path) governs every file-writing tool. A shipped rule in that form protects nothing.
 DEAD_RULES='[.permissions // {} | .[]? | arrays | .[] | strings | select(test("^(Write|NotebookEdit|MultiEdit)\\("))] | length == 0'
