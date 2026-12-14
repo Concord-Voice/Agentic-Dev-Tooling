@@ -54,14 +54,14 @@ MARKER_GUARD='(.permissions.deny | index("Edit(~/.claude/hook-bypass/**)") != nu
 for f in "$HERE/config/base.settings.json" "$HERE/config/consumer-settings.example.json" "$tmp/.claude/settings.json"; do
   jq -e "$MARKER_GUARD" "$f" >/dev/null || fail "marker-folder deny rule or sandbox denyWrite missing: $f"
 done
-# The shipped sandbox is on, retries outside it are off, and nothing in it reopens the marker
-# folder. Only the keys listed here may appear, so a new switch (an excluded command, a Unix
+# The shipped sandbox is on, a blocked command may retry outside it only through a permission
+# prompt, and nothing in it reopens the marker folder. Only the keys listed here may appear, so a new switch (an excluded command, a Unix
 # socket, a nested or weaker sandbox, auto-allow) fails until it is reviewed and added. The two
 # weakening switches it does ship, weaker network isolation and local binding, are named in
 # docs/sandbox.md. allowRead is exactly the committed env example, and no allowWrite entry covers
 # ~/.claude or a folder of programs or downloaded tools that later run unsandboxed with no
 # integrity check (npx, Gradle wrapper and daemon, Playwright browsers, CocoaPods).
-SANDBOX_POLICY='.sandbox.enabled == true and .sandbox.allowUnsandboxedCommands == false
+SANDBOX_POLICY='.sandbox.enabled == true and .sandbox.allowUnsandboxedCommands == true
   and ((.sandbox | keys) - ["enabled", "allowUnsandboxedCommands", "enableWeakerNetworkIsolation", "filesystem", "network"] | length == 0)
   and ((.sandbox.filesystem | keys) - ["denyWrite", "allowRead", "allowWrite"] | length == 0)
   and ((.sandbox.network | keys) - ["allowLocalBinding", "allowedDomains"] | length == 0)

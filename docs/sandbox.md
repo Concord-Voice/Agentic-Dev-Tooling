@@ -7,7 +7,7 @@
 | Setting | Value | Why |
 |---|---|---|
 | `enabled` | `true` | Shell commands run in the sandbox. |
-| `allowUnsandboxedCommands` | `false` | A failed command cannot retry with `dangerouslyDisableSandbox`. Without this, a retry escapes `denyWrite`. |
+| `allowUnsandboxedCommands` | `true` | A command the sandbox blocks may retry with `dangerouslyDisableSandbox`, which goes through the normal permission prompt. The sandbox keeps `.git/config` and `.git/hooks` read-only and no `allowWrite` entry lifts that, so without a retry an agent cannot set an upstream, add a remote or run `git config`. See the residual risks. |
 | `filesystem.denyWrite` | `~/.claude/hook-bypass` | The hook-bypass marker folder. The sandbox enforces this for every sandboxed command and its children. |
 | `filesystem.allowWrite` | `/tmp`, `/private/tmp`, the npm content cache (`~/.npm/_cacache`), the Electron download cache, the pre-commit store, the Go module and build caches and the golangci-lint cache, at their macOS and Linux default paths | Test suites write to hard-coded `/tmp` paths, and installs, builds and `pre-commit` write to these caches. Not listed: `~/.claude`, `~/.local`, `~/go/bin`, shell startup files, and caches of programs that later run with no integrity check (the `npx` cache, the Gradle wrapper and daemon, Playwright browsers, CocoaPods). |
 | `filesystem.allowRead` | `./.env.example` | Claude Code applies `Read(...)` deny rules inside the sandbox too. A project that denies every `.env.*` file would otherwise hide its committed example from `detect-secrets` and `docker compose --env-file`. |
@@ -29,7 +29,7 @@ Some needs depend on one machine. Put them in `~/.claude/settings.json`, never i
 {
   "sandbox": {
     "enabled": true,
-    "allowUnsandboxedCommands": false,
+    "allowUnsandboxedCommands": true,
     "filesystem": {
       "allowWrite": ["<real path of any symlinked scratch volume>", "<output of: getconf DARWIN_USER_TEMP_DIR>", "<home>/.docker/buildx", "<parent folder of your checkouts>"]
     },
@@ -76,6 +76,7 @@ For the Docker socket, ask before the commands that take host mounts or run code
 
 - **Docker.** The daemon runs outside the sandbox. A container started through the socket can mount and write any folder that Docker Desktop shares, including `~/.claude`. The ask rules catch direct calls but not a script that calls `docker`. Limit Docker Desktop file sharing to your checkouts and scratch folders. A repository's own `.claude` and `.git/hooks` stay reachable through Docker.
 - **Network exfiltration.** `github.com` and the package hosts accept uploads. `enableWeakerNetworkIsolation` opens the macOS trust service. Local binding lets a command reach any local service that listens on TCP.
+- **Retry outside the sandbox.** A blocked command can rerun with `dangerouslyDisableSandbox`, where `denyWrite` does not apply, so the sandbox alone no longer stops a marker write. The retry needs a permission prompt or the auto-mode check, and the `Edit` deny rule and the destructive-command hooks still apply.
 - **Outside the sandbox.** Hooks, MCP servers, excluded commands and the file tools. The file tools are governed by `permissions.deny`.
 - **Code that runs later outside the sandbox.** The sandbox stops a command from writing a marker itself, not from leaving code that you run later without the sandbox. The working tree is always writable: `node_modules`, virtual environments, build output and the repository's own scripts all run unsandboxed when you work in your own terminal, and the `auto-format` hook runs the project's own formatter outside the sandbox. The allowed caches are the same kind of channel across repositories. npm checks `_cacache` content against the lockfile integrity. The pre-commit store, the Electron cache and the Go build cache are not checked again when they are read, and `go mod verify` checks the module cache only on request. They stay shared because separate sandbox copies cost several gigabytes each and add no new kind of channel beyond the working tree. Review what a session changed before you run it outside the sandbox.
 - **Protected names.** The sandbox refuses writes to names such as `.gitmodules`, `.bashrc` and `.vscode/` anywhere, even inside `node_modules`. A `node_modules` tree installed outside the sandbox can then fail a sandboxed `npm ci` that has to delete such a file. Delete `node_modules` and install again in the sandbox.

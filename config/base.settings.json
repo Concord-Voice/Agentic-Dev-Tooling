@@ -21,7 +21,7 @@
   },
   "sandbox": {
     "enabled": true,
-    "allowUnsandboxedCommands": false,
+    "allowUnsandboxedCommands": true,
     "enableWeakerNetworkIsolation": true,
     "filesystem": {
       "denyWrite": ["~/.claude/hook-bypass"],
