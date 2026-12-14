@@ -20,6 +20,7 @@ list_consumers() {
     base="$(basename "$d")"
     case "$base" in
       .|..) continue ;;
+      *) ;;
     esac
     { [ -d "$d/.git" ] || [ -f "$d/.git" ]; } || continue
     [ -d "$d/.claude" ] || continue

@@ -464,7 +464,7 @@ for case_json in \
   for _ in 1 2; do "$HERE/install.sh" claude --project "$dups" >/dev/null || fail "install into a project with duplicate hook spellings failed"; done
   for hook in destructive-commands protect-sensitive; do
     n=$(jq --arg h "$hook" '[.hooks.PreToolUse[].hooks[] | select(.command | test($h))] | length' "$dups/.claude/settings.json")
-    [ "$n" = 1 ] || fail "$hook wired $n times after re-sync (case: $case_json)"
+    [[ "$n" == 1 ]] || fail "$hook wired $n times after re-sync (case: $case_json)"
   done
 done
 jq -e '[.hooks.PreToolUse[].hooks[].command] | index("./my-hook.sh") != null' "$dups/.claude/settings.json" >/dev/null \
@@ -474,6 +474,6 @@ jq -n --arg a "./$ps" '{hooks:{PreToolUse:[{matcher:"Edit",hooks:[{type:"command
 "$HERE/install.sh" claude --project "$dups" >/dev/null || fail "install over a narrow ./ hook entry failed"
 want=$(jq -r '.hooks.PreToolUse[] | select(any(.hooks[]; .command | test("protect-sensitive"))) | .matcher | split("|") | sort | join("|")' "$HERE/config/base.settings.json")
 got=$(jq -r '[.hooks.PreToolUse[] | select(any(.hooks[]; .command | test("protect-sensitive"))) | .matcher | split("|")[]] | unique | join("|")' "$dups/.claude/settings.json")
-[ "$got" = "$want" ] || fail "narrow ./ protect-sensitive entry covers $got, want $want"
+[[ "$got" == "$want" ]] || fail "narrow ./ protect-sensitive entry covers $got, want $want"
 
 echo ok
