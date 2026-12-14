@@ -11,11 +11,5 @@ When recommending against a subagent-based approach in a specific brainstorming 
 
 **How to apply:**
 - When rejecting a subagent approach, always cite the SPECIFIC reason (file overlap risk, state sharing, coordination cost) and NOT "subagents are too complex."
-- In every plan where subagents are a legitimate fit (parallel review, independent tasks, long exploration), propose them — don't default to serial execution because it feels safer.
-- Natural subagent touchpoints that should be used freely:
-  - Reviewer dispatch during review phases (multiple reviewers in parallel)
-  - Explore subagent for multi-round codebase research
-  - Feature planning subagents for architecture work
-  - Subagent-driven-development for independent implementation tasks
-- Even when the main execution path is sequential, look for sub-tasks within that path that CAN be parallelized.
-- If a whole session goes by without any subagent use, check whether a fit was missed.
+- Delegate when the work splits into independent pieces named up front — parallel reviewers, separate research paths, independent implementation tasks — and each piece is big enough to repay a subagent's start-up reading; ask for a compact result back.
+- Work directly when the pieces share state or files.

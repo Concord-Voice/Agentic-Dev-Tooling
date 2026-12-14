@@ -13,4 +13,4 @@ The Gitar coding agent reads `agent.md` at the repo root for repo-level custom i
 - When integrating Gitar with any repo: create `agent.md` (singular, lowercase) at the repo root, NOT `AGENTS.md`.
 - If the repo already has an `AGENTS.md` for other tools (Claude, Copilot, etc.), leave it in place — it serves a different audience. Create `agent.md` alongside it.
 - Trust direct UI evidence (the product's own settings screen) over web snippets when documentation conflicts.
-- SonarSource acquired Gitar in late 2025; future versions may converge with the dominant `AGENTS.md` convention. Re-verify filename discovery whenever upgrading the Gitar integration.
+- Re-verify filename discovery whenever upgrading the Gitar integration; a later version may adopt `AGENTS.md`.

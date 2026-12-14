@@ -20,10 +20,9 @@ When presenting cadence options on a long subagent-driven-development run (many 
 - Explicit in-plan human-approval checkpoints always stand regardless of cadence choice.
 
 **Plan-size budget for single-session cadence-B runs:**
-Each task in the subagent-driven-development skill costs approximately 3–5 subagent dispatches (implementer + spec reviewer + code-quality reviewer + occasional fix dispatch). Each dispatch returns several hundred to a few thousand tokens of summary into the controller's context. For plans with roughly 10 or more tasks, single-session execution will hit context pressure before completion.
+Each task in the subagent-driven-development skill costs approximately 3–5 subagent dispatches (implementer + spec reviewer + code-quality reviewer + occasional fix dispatch). Each dispatch returns several hundred to a few thousand tokens of summary into the controller's context. A long plan can fill the controller's context; the session then compacts, and detail from earlier tasks is lost.
 
-- When dispatching execution of a plan with ≥10 tasks, expect to span multiple sessions. Don't pretend single-session is feasible.
-- After the first task completes (one full impl + spec + code-quality cycle), surface a calibration offer: "Continue here?" vs. "stop now and resume in a fresh session." Each task's git commit on the feature branch is durable state — there is no continuity penalty for stopping mid-execution.
+- Each task's git commit on the feature branch is durable state, so stopping at a task boundary and resuming in a fresh session costs nothing.
 - Prefer stopping cleanly over degrading review discipline to push through in one session.
 
 **Fix-commit budget — guideline, not hard rule:**
