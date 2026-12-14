@@ -74,7 +74,7 @@
     ]
   },
   "enhanced-pr-review/check-review-dispositions.sh": {
-    "sha256": "6ed7a08819d667b31fe22de88bb11c33dce6e239583dec7a4d276ce41150ed36"
+    "sha256": "afc0dc4c4ef95fc93971ce9a9c2a913aff48895f71bb213e813dc0aa88d4cdac"
   },
   "enhanced-pr-review/references/maintainer-decisions.md": {
     "sha256": "72cb1238df8c238267713845aea358d6a2665e88962d4ed583d941f0a419b668"
