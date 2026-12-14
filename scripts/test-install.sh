@@ -47,14 +47,12 @@ RULESYNC_TRACE="$tmp/rulesync-trace" PATH="$tmp/fake-bin:$PATH" \
 [ -d "$tmp/.claude/agents" ] || fail "agents not installed"
 jq -e '.hooks | length > 0' "$tmp/.claude/settings.json" >/dev/null || fail "hooks not wired"
 # The bypass-marker folder is guarded by settings, not by hook parsing: an Edit deny rule for
-# the file tools and a sandbox denyWrite for shell commands. Both shipped files carry both, and
-# so does a fresh install.
-MARKER_GUARD='(.permissions.deny | index("Edit(~/.claude/hook-bypass/**)") != null)
-  and (.sandbox.filesystem.denyWrite | index("~/.claude/hook-bypass") != null)'
+# the file tools. Both shipped files carry it, and so does a fresh install. No sandbox settings
+# ship: the sandbox rollout was abandoned.
+MARKER_GUARD='(.permissions.deny | index("Edit(~/.claude/hook-bypass/**)") != null) and (has("sandbox") | not)'
 for f in "$HERE/config/base.settings.json" "$HERE/config/consumer-settings.example.json" "$tmp/.claude/settings.json"; do
-  jq -e "$MARKER_GUARD" "$f" >/dev/null || fail "marker-folder deny rule or sandbox denyWrite missing: $f"
+  jq -e "$MARKER_GUARD" "$f" >/dev/null || fail "marker-folder deny rule missing or sandbox settings shipped: $f"
 done
-jq -e '.sandbox | has("enabled") | not' "$tmp/.claude/settings.json" >/dev/null || fail "install set sandbox.enabled"
 # Claude Code matches no call against a Write(path), NotebookEdit(path) or MultiEdit(path) rule;
 # Edit(path) governs every file-writing tool. A shipped rule in that form protects nothing.
 DEAD_RULES='[.permissions // {} | .[]? | arrays | .[] | strings | select(test("^(Write|NotebookEdit|MultiEdit)\\("))] | length == 0'
@@ -180,8 +178,8 @@ pretooluse_after="$(jq '.hooks.PreToolUse | length' "$tmp/.claude/settings.json"
 [[ "$guard_before" == "$(jq -c '{permissions, sandbox}' "$tmp/.claude/settings.json")" ]] \
   || fail "re-running install.sh claude changed permissions or sandbox"
 
-# permissions and sandbox are unioned into an existing project's settings: every project entry
-# is kept, missing base entries are added once, and the project's own sandbox.enabled stays.
+# permissions are unioned into an existing project's settings: every project entry is kept and
+# missing base entries are added once. The project's own sandbox settings stay untouched.
 for enabled in false true; do
   merge_target="$tmp/merge-$enabled"; mkdir -p "$merge_target/.claude"
   jq -n --argjson e "$enabled" '{permissions: {allow: ["Bash(ls)"], deny: ["Bash(curl *)", "Edit(~/.claude/hook-bypass/**)"]},
@@ -192,8 +190,7 @@ for enabled in false true; do
     and (.permissions.deny | index("Bash(curl *)") == 0)
     and ([.permissions.deny[] | select(. == "Edit(~/.claude/hook-bypass/**)")] | length == 1)
     and ($base[0].permissions.deny - .permissions.deny == [])
-    and .sandbox.enabled == $e and .sandbox.excludedCommands == ["docker"]
-    and .sandbox.filesystem.denyWrite == ["~/secret", "~/.claude/hook-bypass"]' \
+    and .sandbox == {enabled: $e, excludedCommands: ["docker"], filesystem: {denyWrite: ["~/secret"]}}' \
     "$merge_target/.claude/settings.json" >/dev/null || fail "permissions/sandbox merge (sandbox.enabled=$enabled): $(jq -c '{permissions, sandbox}' "$merge_target/.claude/settings.json")"
 done
 

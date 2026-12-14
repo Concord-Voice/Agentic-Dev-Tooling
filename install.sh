@@ -262,9 +262,9 @@ install_claude() {
         else (if $userscope then project_relative else $normalized end) | anchor($to)
         end
       end;
-    # permissions and sandbox: objects merge key by key, arrays are unioned (every adopter entry
-    # kept, missing base entries appended), and any other adopter value wins -- so a deny rule
-    # is never dropped and an adopter sandbox.enabled is never changed.
+    # permissions: objects merge key by key, arrays are unioned (every adopter entry kept,
+    # missing base entries appended), and any other adopter value wins -- so a deny rule is
+    # never dropped. Every other top-level key the adopter has (sandbox included) is theirs.
     def union_merge($b; $a):
       if ($a | type) == "object" and ($b | type) == "object" then
         reduce ((($b | keys) + ($a | keys)) | unique)[] as $k ({};
@@ -273,7 +273,7 @@ install_claude() {
       elif ($a | type) == "array" and ($b | type) == "array" then $a + (($b - $a) | unique)
       else $a end;
     (.[0]) as $adopter | (.[1]) as $base |
-    (reduce ("permissions", "sandbox") as $k ($base * $adopter;
+    (reduce ("permissions") as $k ($base * $adopter;
       if ($base | has($k)) and ($adopter | has($k)) then .[$k] = union_merge($base[$k]; $adopter[$k]) else . end)) as $shallow |
     ( ($base.hooks // {}) as $bh | ($adopter.hooks // {}) as $ah |
       (($bh | keys) + ($ah | keys) | unique) as $events |

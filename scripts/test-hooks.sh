@@ -325,7 +325,7 @@ JSON
   [[ "$rc" == 0 ]] || exit 47
   # (j) Ordinary commands pass, with patterns configured and with none (the early exit). The
   #     hook does not parse Bash for marker writes: the shipped settings guard the marker
-  #     folder (Edit deny rule, sandbox denyWrite), and scripts/test-install.sh checks them.
+  #     folder (Edit deny rule), and scripts/test-install.sh checks it.
   for cfg in '{ "hooks": { "protected_patterns": ["/auth/"] } }' '{}'; do
     printf '%s' "$cfg" > .claude/repo-config.json
     for c in 'n=$(date +%s); echo > out-$n.log' 'echo x > out-$(date +%s).log' 'f=$(mktemp); echo x > "$f"' \
