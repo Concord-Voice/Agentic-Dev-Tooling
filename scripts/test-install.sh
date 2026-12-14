@@ -448,4 +448,26 @@ fleet_out="$("$HERE/install.sh" claude --project "$fleet_target" --with-fleet)"
 [ -f "$fleet_target/.claude/hooks/session-handshake.sh" ] || fail "--with-fleet did not install hooks/session-handshake.sh"
 printf '%s\n' "$fleet_out" | grep -q "mcp__ccd_session_mgmt" || fail "--with-fleet output missing the session-management MCP note"
 
+# Re-syncs never wire one hook twice: spellings of the same file ("./x.sh", "bash x.sh"),
+# a bare entry next to its anchored copy, and the same matcher in another order are one hook.
+# An adopter's own hook in a shared entry is kept.
+dups="$tmp/dup-hooks"; mkdir -p "$dups/.claude"; git -C "$dups" init -q
+dc=.claude/hooks/destructive-commands.sh; ps=.claude/hooks/protect-sensitive.sh
+anchored='"${CLAUDE_PROJECT_DIR:-.}"/'
+for case_json in \
+  "$(jq -n --arg c "./$dc" '[{matcher:"Bash",hooks:[{type:"command",command:$c}]}]')" \
+  "$(jq -n --arg c "bash $dc" '[{matcher:"Bash",hooks:[{type:"command",command:$c}]}]')" \
+  "$(jq -n --arg a "$dc" --arg b "$anchored$dc" '[{matcher:"Bash",hooks:[{type:"command",command:$a}]},{matcher:"Bash",hooks:[{type:"command",command:$b}]}]')" \
+  "$(jq -n --arg a "$ps" '[{matcher:"Edit",hooks:[{type:"command",command:$a}]},{matcher:"Write",hooks:[{type:"command",command:$a}]}]')" \
+  "$(jq -n --arg a "$dc" '[{matcher:"Bash",hooks:[{type:"command",command:"./my-hook.sh"},{type:"command",command:$a}]},{matcher:"Bash",hooks:[{type:"command",command:$a}]}]')"; do
+  jq -n --argjson pre "$case_json" '{hooks:{PreToolUse:$pre}}' > "$dups/.claude/settings.json"
+  for _ in 1 2; do "$HERE/install.sh" claude --project "$dups" >/dev/null || fail "install into a project with duplicate hook spellings failed"; done
+  for hook in destructive-commands protect-sensitive; do
+    n=$(jq --arg h "$hook" '[.hooks.PreToolUse[].hooks[] | select(.command | test($h))] | length' "$dups/.claude/settings.json")
+    [ "$n" = 1 ] || fail "$hook wired $n times after re-sync (case: $case_json)"
+  done
+done
+jq -e '[.hooks.PreToolUse[].hooks[].command] | index("./my-hook.sh") != null' "$dups/.claude/settings.json" >/dev/null \
+  || fail "dedupe dropped the adopter's own hook"
+
 echo ok
