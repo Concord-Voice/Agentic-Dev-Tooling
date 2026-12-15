@@ -183,6 +183,10 @@ COMMAND=$(printf '%s' "$COMMAND" | awk '{
 # folder that exists only in the worktree walked nothing) and checked main's marker for a
 # write that lands in the worktree. Input without `cwd` keeps the old behaviour.
 HOOK_CWD=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || true)
+# Fixed before the `cd` below: a relative $0 (`bash .claude/hooks/protect-sensitive.sh`) would
+# otherwise name a file in the call's checkout, which a pull request controls.
+HOOK_DIR=$(cd -- "$(dirname -- "$0")" 2>/dev/null && pwd -P) || { echo "BLOCKED: cannot locate protect-sensitive.sh." >&2; exit 2; }
+START_DIR=$PWD
 PROJ_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || echo "")}"
 if [[ -n "$HOOK_CWD" ]] && ! cd -- "$HOOK_CWD" 2>/dev/null && [[ -n "$COMMAND" ]]; then
   echo "BLOCKED: cannot enter the working directory $HOOK_CWD to check this command." >&2; exit 2
@@ -215,15 +219,20 @@ fi
 # resolved path back into a repo-relative one; empty when the root is unknown.
 REPO_REAL=""
 [[ -n "$REPO_ROOT" ]] && REPO_REAL=$(cd "$REPO_ROOT" 2>/dev/null && pwd -P)
-RC_FILE="${REPO_ROOT:+$REPO_ROOT/}.claude/repo-config.json"; [[ -f "$RC_FILE" ]] || RC_FILE=".claude/repo-config.json"
+RC_FILE="${REPO_ROOT:+$REPO_ROOT/}.claude/repo-config.json"; [[ -f "$RC_FILE" ]] || RC_FILE="$START_DIR/.claude/repo-config.json"
+# A worktree's own config can add protection but never remove what the project directory's
+# protects: both are read, as the default branch's is below.
+RC_PROJ=""
+[[ -n "$PROJ_DIR" && "$REPO_ROOT" != "$PROJ_DIR" ]] && RC_PROJ="$PROJ_DIR/.claude/repo-config.json"
 # Protected patterns are the UNION of the working-tree and default-branch configs: a pull
 # request can add protection in its own checkout but cannot remove what the default branch
 # protects. Without the helper or a default branch, the working tree alone applies.
 # shellcheck source=default-branch-config.sh
-. "$(dirname "$0")/default-branch-config.sh" 2>/dev/null
+. "$HOOK_DIR/default-branch-config.sh" 2>/dev/null
 RC_DEFAULT=""
 declare -F rc_default_config >/dev/null && RC_DEFAULT=$(rc_default_config "$REPO_ROOT") || RC_DEFAULT=""
 PROTECTED_PATTERNS=$( { [[ -f "$RC_FILE" ]] && jq -r '.hooks.protected_patterns[]? // empty' "$RC_FILE"
+  [[ -n "$RC_PROJ" && -f "$RC_PROJ" ]] && jq -r '.hooks.protected_patterns[]? // empty' "$RC_PROJ"
   [[ -n "$RC_DEFAULT" ]] && jq -r '.hooks.protected_patterns[]? // empty' <<<"$RC_DEFAULT"; } 2>/dev/null | awk 'NF && !seen[$0]++')
 # No patterns means nothing is protected, so the exit below skips the walk instead of paying
 # for it on every Bash call. The file-tool backstop for the marker folder runs before that

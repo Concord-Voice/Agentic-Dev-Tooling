@@ -42,7 +42,7 @@ expect() {
   else
     j=$(jq -n --arg c "$cwdf" --arg a "$arg" '{tool_name:"Bash",tool_input:{command:$a}} + (if $c == "-" then {} else {cwd:$c} end)')
   fi
-  err=$(cd "$MAIN" && printf '%s' "$j" | CLAUDE_PROJECT_DIR="$MAIN" bash "$HOOK" 2>&1 >/dev/null); rc=$?
+  err=$(cd "$MAIN" && printf '%s' "$j" | CLAUDE_PROJECT_DIR="$MAIN" bash "${HOOKPATH:-$HOOK}" 2>&1 >/dev/null); rc=$?
   if [[ "$rc" == "$want" ]]; then NPASS=$((NPASS+1)); echo "ok   $name"
   else NFAIL=$((NFAIL+1)); echo "FAIL $name (want $want, got $rc): $(printf '%s' "$err" | head -2 | tr '\n' ' ')"; fi
 }
@@ -80,6 +80,24 @@ rm -rf "$WT/services/.git" "$WT/services/.claude"
 
 expect 2 "G1 a Bash call whose cwd cannot be entered is blocked" "$T/missing" bash "echo x > src/util.go"
 expect 0 "G2 an unprotected relative write in the worktree is allowed" "$WT" bash "echo x > src/util.go"
+
+# The worktree's config can add protection but never remove what the project directory's
+# config protects, committed or not.
+reset_markers
+cp "$MAIN/.claude/repo-config.json" "$T/rc.bak"
+echo '{"hooks":{"protected_patterns":["/auth/","/src/"]}}' > "$MAIN/.claude/repo-config.json"
+echo '{"hooks":{"protected_patterns":[]}}' > "$WT/.claude/repo-config.json"
+expect 2 "H1 the project directory's config still protects in the worktree" "$WT" edit "$WT/src/util.go"
+expect 2 "H2 a worktree config that protects nothing does not lift protection" "$WT" bash "echo x > $L"
+cp "$T/rc.bak" "$MAIN/.claude/repo-config.json"; ( cd "$WT" && git checkout -q -- .claude/repo-config.json )
+
+# A hook invoked by a relative path must load its helper from its own folder, never from the
+# checkout the call runs in.
+mkdir -p "$MAIN/.claude/hooks" "$WT/.claude/hooks"
+cp "$HERE/../plugins/guardrails/hooks/protect-sensitive.sh" "$HERE/../plugins/guardrails/hooks/default-branch-config.sh" "$MAIN/.claude/hooks/"
+echo 'exit 0' > "$WT/.claude/hooks/default-branch-config.sh"
+HOOKPATH=.claude/hooks/protect-sensitive.sh expect 2 "I1 a relative hook path does not source the worktree's helper" "$WT" edit "$WT/$L"
+rm -rf "$MAIN/.claude/hooks" "$WT/.claude/hooks"
 
 echo "passed: $NPASS   failed: $NFAIL"
 [[ "$NFAIL" -eq 0 ]]
