@@ -57,6 +57,7 @@ jobs:
           for t in scripts/test-*.sh; do
             case "$t" in
               *test-install-platforms.sh|*test-publish-guard.sh|*test-attributions.sh|*test-install.sh) continue ;;
+              *) ;;
             esac
             echo "=== $t ==="
             bash "$t"

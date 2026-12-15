@@ -8,7 +8,7 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 set +e
 out="$("$HERE/install.sh" 2>&1)"; rc=$?
 set -e
-[ "$rc" = 2 ] || fail "no-args should exit 2, got $rc"
+[[ "$rc" = 2 ]] || fail "no-args should exit 2, got $rc"
 printf '%s\n' "$out" | grep -q "^usage:" || fail "no-args should print a usage line"
 
 # --user is only meaningful for the claude subcommand (it targets $HOME/.claude); none of the
@@ -17,7 +17,7 @@ printf '%s\n' "$out" | grep -q "^usage:" || fail "no-args should print a usage l
 set +e
 out="$("$HERE/install.sh" codex --user 2>&1)"; rc=$?
 set -e
-[ "$rc" = 2 ] || fail "codex --user should exit 2, got $rc"
+[[ "$rc" = 2 ]] || fail "codex --user should exit 2, got $rc"
 printf '%s\n' "$out" | grep -qF -- "--user is only supported for the claude subcommand" || \
   fail "codex --user did not print the expected fail-fast message"
 
@@ -40,11 +40,11 @@ RULESYNC_TRACE="$tmp/rulesync-trace" PATH="$tmp/fake-bin:$PATH" \
 
 "$HERE/install.sh" claude --project "$tmp"
 
-[ -f "$tmp/scripts/repo-config.sh" ] || fail "repo-config.sh not installed"
-[ -f "$tmp/.claude/repo-config.reference.md" ] || fail "repo-config.reference.md not installed"
-[ -f "$tmp/.claude/repo-config.example.json" ] || fail "repo-config.example.json not installed"
-[ -d "$tmp/.claude/skills/dev-lifecycle" ] || fail "skills not installed"
-[ -d "$tmp/.claude/agents" ] || fail "agents not installed"
+[[ -f "$tmp/scripts/repo-config.sh" ]] || fail "repo-config.sh not installed"
+[[ -f "$tmp/.claude/repo-config.reference.md" ]] || fail "repo-config.reference.md not installed"
+[[ -f "$tmp/.claude/repo-config.example.json" ]] || fail "repo-config.example.json not installed"
+[[ -d "$tmp/.claude/skills/dev-lifecycle" ]] || fail "skills not installed"
+[[ -d "$tmp/.claude/agents" ]] || fail "agents not installed"
 jq -e '.hooks | length > 0' "$tmp/.claude/settings.json" >/dev/null || fail "hooks not wired"
 # The bypass-marker folder is guarded by settings, not by hook parsing: an Edit deny rule for
 # the file tools. Both shipped files carry it, and so does a fresh install. No sandbox settings
@@ -59,14 +59,14 @@ DEAD_RULES='[.permissions // {} | .[]? | arrays | .[] | strings | select(test("^
 for f in "$HERE/config/base.settings.json" "$HERE/config/consumer-settings.example.json" "$tmp/.claude/settings.json"; do
   jq -e "$DEAD_RULES" "$f" >/dev/null || fail "dead Write(...)-style permission rule in $f; use Edit(...)"
 done
-[ ! -d "$tmp/.claude/skills/supervise" ] || fail "fleet installed without --with-fleet"
-[ -f "$tmp/.claude/skills/verify-quality-gate/SKILL.md" ] || fail "verify-quality-gate skill not installed"
+[[ ! -d "$tmp/.claude/skills/supervise" ]] || fail "fleet installed without --with-fleet"
+[[ -f "$tmp/.claude/skills/verify-quality-gate/SKILL.md" ]] || fail "verify-quality-gate skill not installed"
 
 # Upstream updates reach files the adopter never touched; hand-edited ones are kept.
 up="$tmp/upstream"; mkdir -p "$up"; cp -R "$HERE/install.sh" "$HERE/plugins" "$HERE/config" "$HERE/scripts" "$HERE/docs" "$up/"
 proj="$tmp/locked"; git -C "$tmp" init -q "$proj" 2>/dev/null || git init -q "$proj"
 "$up/install.sh" claude --project "$proj" >/dev/null
-[ -f "$proj/.claude/.agentic-dev-tooling.lock" ] || fail "install did not write its lock"
+[[ -f "$proj/.claude/.agentic-dev-tooling.lock" ]] || fail "install did not write its lock"
 echo "UPSTREAM-v2" >> "$up/plugins/core-lifecycle/skills/ci-status/SKILL.md"
 "$up/install.sh" claude --project "$proj" >/dev/null
 grep -q UPSTREAM-v2 "$proj/.claude/skills/ci-status/SKILL.md" || fail "upstream update did not reach an untouched install"
@@ -100,14 +100,14 @@ rm "$proj/.claude/agentic-protected-paths.json"
 ln -s SKILL.md "$proj/.claude/skills/pr-creation/local-notes"
 echo "UPSTREAM-v2" >> "$up/plugins/core-lifecycle/skills/pr-creation/SKILL.md"
 "$up/install.sh" claude --project "$proj" >/dev/null
-[ -L "$proj/.claude/skills/pr-creation/local-notes" ] || fail "upstream update deleted an adopter-added symlink"
+[[ -L "$proj/.claude/skills/pr-creation/local-notes" ]] || fail "upstream update deleted an adopter-added symlink"
 
 # I9: the path-scoped rules docs must land at .claude/rules/<name>.md -- that is the path
 # skills and agents cite ("see .claude/rules/labels.md"), so a missing install makes every
 # one of those references dangle.
-[ -d "$tmp/.claude/rules" ] || fail "docs/rules not installed to .claude/rules/"
+[[ -d "$tmp/.claude/rules" ]] || fail "docs/rules not installed to .claude/rules/"
 for r in "$HERE/docs/rules"/*.md; do
-  [ -f "$tmp/.claude/rules/$(basename "$r")" ] || fail "rules doc not installed: $(basename "$r")"
+  [[ -f "$tmp/.claude/rules/$(basename "$r")" ]] || fail "rules doc not installed: $(basename "$r")"
 done
 
 # I5: both previously-orphaned hooks must be wired, not just shipped as files. They existed
@@ -130,11 +130,11 @@ jq -e --arg c "${P}protect-applied-migrations.sh" '[.hooks.PreToolUse[] | select
 # I6a: the marketplace route registers hooks from each plugin's own hooks/hooks.json, not
 # from settings.json. Every command there must name a script that ships in the same plugin.
 for pj in "$HERE/plugins"/*/hooks/hooks.json; do
-  [ -e "$pj" ] || continue
+  [[ -e "$pj" ]] || continue
   jq -e '.hooks | length > 0' "$pj" >/dev/null || fail "$pj declares no hook events"
   while IFS= read -r cmd; do
     script="${cmd##*/}"; script="${script%\"}"
-    [ -f "$(dirname "$pj")/$script" ] || fail "$pj references a missing script: $script"
+    [[ -f "$(dirname "$pj")/$script" ]] || fail "$pj references a missing script: $script"
   done < <(jq -r "$HOOK_CMDS" "$pj")
 done
 
@@ -142,10 +142,10 @@ done
 # skipped by the installer. _shared has no SKILL.md either but IS a real dependency (several
 # skills reference it via relative links, e.g. dev-lifecycle -> ../_shared/dispatchable-skills.md)
 # so it must still be installed.
-[ ! -d "$tmp/.claude/skills/scaffold-component" ] || fail "scaffold-component (template-only) should not be installed"
-[ ! -d "$tmp/.claude/skills/scaffold-endpoint" ] || fail "scaffold-endpoint (template-only) should not be installed"
-[ -d "$tmp/.claude/skills/_shared" ] || fail "_shared (real skill dependency, no SKILL.md) should still be installed"
-[ -f "$tmp/.claude/skills/_shared/dispatchable-skills.md" ] || fail "_shared contents missing"
+[[ ! -d "$tmp/.claude/skills/scaffold-component" ]] || fail "scaffold-component (template-only) should not be installed"
+[[ ! -d "$tmp/.claude/skills/scaffold-endpoint" ]] || fail "scaffold-endpoint (template-only) should not be installed"
+[[ -d "$tmp/.claude/skills/_shared" ]] || fail "_shared (real skill dependency, no SKILL.md) should still be installed"
+[[ -f "$tmp/.claude/skills/_shared/dispatchable-skills.md" ]] || fail "_shared contents missing"
 
 # Wired hook commands must resolve to a script that actually exists at the installed location
 # (root/.claude/hooks/<name>.sh) -- not a stale $CLAUDE_PROJECT_DIR/hooks/... path.
@@ -155,7 +155,7 @@ while IFS= read -r cmd; do
   case "$cmd" in
     "$P"*)
       script="${cmd#"$P"}"
-      [ -f "$tmp/.claude/hooks/$script" ] || fail "wired hook command has no installed script: $cmd"
+      [[ -f "$tmp/.claude/hooks/$script" ]] || fail "wired hook command has no installed script: $cmd"
       ;;
     .claude/hooks/*) fail "--project left a bare relative hook command (resolves against Claude's cwd, not the root): $cmd" ;;
     *) fail "unexpected hook command shape: $cmd" ;;
@@ -173,8 +173,8 @@ guard_before="$(jq -c '{permissions, sandbox}' "$tmp/.claude/settings.json")"
 
 hooks_after="$(jq -c '.hooks' "$tmp/.claude/settings.json")"
 pretooluse_after="$(jq '.hooks.PreToolUse | length' "$tmp/.claude/settings.json")"
-[ "$hooks_before" = "$hooks_after" ] || fail "re-running install.sh claude changed hook wiring"
-[ "$pretooluse_before" = "$pretooluse_after" ] || fail "re-running install.sh claude duplicated PreToolUse hook entries ($pretooluse_before -> $pretooluse_after)"
+[[ "$hooks_before" = "$hooks_after" ]] || fail "re-running install.sh claude changed hook wiring"
+[[ "$pretooluse_before" = "$pretooluse_after" ]] || fail "re-running install.sh claude duplicated PreToolUse hook entries ($pretooluse_before -> $pretooluse_after)"
 [[ "$guard_before" == "$(jq -c '{permissions, sandbox}' "$tmp/.claude/settings.json")" ]] \
   || fail "re-running install.sh claude changed permissions or sandbox"
 
@@ -199,8 +199,8 @@ done
 # coreutils 9.11). After two installs onto the same target, dev-lifecycle must not contain a
 # nested copy of itself, and its SKILL.md must still be directly at depth 1.
 nested="$(find "$tmp/.claude/skills/dev-lifecycle" -mindepth 1 -maxdepth 1 -name dev-lifecycle)"
-[ -z "$nested" ] || fail "copy() nested dev-lifecycle into itself: $nested"
-[ -f "$tmp/.claude/skills/dev-lifecycle/SKILL.md" ] || fail "SKILL.md missing at depth 1 after re-run (nested copy?)"
+[[ -z "$nested" ]] || fail "copy() nested dev-lifecycle into itself: $nested"
+[[ -f "$tmp/.claude/skills/dev-lifecycle/SKILL.md" ]] || fail "SKILL.md missing at depth 1 after re-run (nested copy?)"
 
 doctor_out="$("$HERE/install.sh" doctor)" || fail "doctor errored"
 printf '%s\n' "$doctor_out" | grep -q "^ok: git" || fail "doctor did not report git as ok"
@@ -316,17 +316,17 @@ user_out="$(HOME="$fake_home" "$HERE/install.sh" claude --user)"
 # m14: --user must NOT install the project-level pieces. `$HOME/scripts/repo-config.sh` is
 # never resolved (skills source it as a repo-relative path), and $HOME/.claude/rules would
 # apply one repo's path scoping to every repo. Both are skipped, with a note saying so.
-[ ! -f "$fake_home/scripts/repo-config.sh" ] || fail "--user installed scripts/repo-config.sh into \$HOME (never resolved there)"
-[ ! -d "$fake_home/.claude/rules" ] || fail "--user installed .claude/rules into \$HOME (project-scoped rules)"
+[[ ! -f "$fake_home/scripts/repo-config.sh" ]] || fail "--user installed scripts/repo-config.sh into \$HOME (never resolved there)"
+[[ ! -d "$fake_home/.claude/rules" ]] || fail "--user installed .claude/rules into \$HOME (project-scoped rules)"
 printf '%s\n' "$user_out" | grep -q "user scope skips" || fail "--user did not disclose the skipped project-level copies"
 # The user-scope pieces that DO make sense still install.
-[ -f "$fake_home/.claude/repo-config.reference.md" ] || fail "--user should still install the repo-config reference"
-[ -d "$fake_home/.claude/skills/dev-lifecycle" ] || fail "--user should still install skills"
+[[ -f "$fake_home/.claude/repo-config.reference.md" ]] || fail "--user should still install the repo-config reference"
+[[ -d "$fake_home/.claude/skills/dev-lifecycle" ]] || fail "--user should still install skills"
 
 user_hookcmds="$(jq -r "$HOOK_CMDS" "$fake_home/.claude/settings.json")"
 while IFS= read -r cmd; do
   case "$cmd" in
-    "$fake_home"/.claude/hooks/*) [ -f "$cmd" ] || fail "--user hook command points at a nonexistent script: $cmd" ;;
+    "$fake_home"/.claude/hooks/*) [[ -f "$cmd" ]] || fail "--user hook command points at a nonexistent script: $cmd" ;;
     .claude/hooks/*) fail "--user scope left a relative hook command (inert outside \$HOME's active-project cwd): $cmd" ;;
     *) fail "unexpected --user hook command shape: $cmd" ;;
   esac
@@ -337,7 +337,7 @@ EOF
 n1="$(jq '[.hooks[][].hooks[]] | length' "$fake_home/.claude/settings.json")"
 HOME="$fake_home" "$HERE/install.sh" claude --user >/dev/null
 n2="$(jq '[.hooks[][].hooks[]] | length' "$fake_home/.claude/settings.json")"
-[ "$n1" = "$n2" ] || fail "--user re-run duplicated hooks ($n1 -> $n2)"
+[[ "$n1" = "$n2" ]] || fail "--user re-run duplicated hooks ($n1 -> $n2)"
 
 # User installs substitute the absolute root without splitting a custom quoted word.
 quoted_home="$tmp/quoted user's home"
@@ -444,8 +444,8 @@ fi
 # the session-management MCP note (the earlier test only checked fleet is ABSENT without the flag).
 fleet_target="$tmp/fleet-target"; mkdir -p "$fleet_target"; git -C "$fleet_target" init -q
 fleet_out="$("$HERE/install.sh" claude --project "$fleet_target" --with-fleet)"
-[ -d "$fleet_target/.claude/skills/supervise" ] || fail "--with-fleet did not install skills/supervise"
-[ -f "$fleet_target/.claude/hooks/session-handshake.sh" ] || fail "--with-fleet did not install hooks/session-handshake.sh"
+[[ -d "$fleet_target/.claude/skills/supervise" ]] || fail "--with-fleet did not install skills/supervise"
+[[ -f "$fleet_target/.claude/hooks/session-handshake.sh" ]] || fail "--with-fleet did not install hooks/session-handshake.sh"
 printf '%s\n' "$fleet_out" | grep -q "mcp__ccd_session_mgmt" || fail "--with-fleet output missing the session-management MCP note"
 
 # Re-syncs never wire one hook twice: spellings of the same file ("./x.sh", "bash x.sh"),

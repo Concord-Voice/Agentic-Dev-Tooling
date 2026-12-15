@@ -24,13 +24,13 @@ JSON
   export RC_FILE="$TMP/.claude/repo-config.json"
   source "$HERE/repo-config.sh"
   [[ "$(rc_get "$BRANCH_FILTER" main)" == "trunk" ]] || fail "present: value not read"
-  [ "$(rc_get '.project.id' NONE)" = "NONE" ] || fail "null section: default not returned"
-  [ "$(rc_get '.quality_gate.coverage_min' 0)" = "80" ] || fail "nested: value not read"
+  [[ "$(rc_get '.project.id' NONE)" = "NONE" ]] || fail "null section: default not returned"
+  [[ "$(rc_get '.quality_gate.coverage_min' 0)" = "80" ]] || fail "nested: value not read"
   rc_has '.quality_gate' || fail "present: rc_has should be true"
   rc_has '.project' && fail "null: rc_has should be false for null" || true
-  [ "$(rc_get '.flag_off' true)" = "false" ] || fail "false value must be returned, not default"
-  [ "$(rc_get '.count_zero' 9)" = "0" ] || fail "zero value must be returned, not default"
-  [ "$(rc_get '.empty_str' DEF)" = "" ] || fail "empty-string value must be returned verbatim"
+  [[ "$(rc_get '.flag_off' true)" = "false" ]] || fail "false value must be returned, not default"
+  [[ "$(rc_get '.count_zero' 9)" = "0" ]] || fail "zero value must be returned, not default"
+  [[ "$(rc_get '.empty_str' DEF)" = "" ]] || fail "empty-string value must be returned verbatim"
   rc_has '.flag_off' || fail "rc_has should be true for a present false value"
 )
 
@@ -40,8 +40,8 @@ RC_FILE="$TMP/.claude/repo-config.json" sh -eu -c '
   filter=caller_filter default=caller_default v=caller_value
   rc_get ".default_branch" > "$2"
   rc_has ".flag_off"
-  test "$(cat "$2")" = trunk
-  test "$filter/$default/$v" = caller_filter/caller_default/caller_value
+  [[ "$(cat "$2")" = trunk ]]
+  [[ "$filter/$default/$v" = caller_filter/caller_default/caller_value ]]
 ' sh "$HERE/repo-config.sh" "$TMP/portable-result"
 
 # Case C: malformed JSON → rc_get returns default (never errors out the caller).

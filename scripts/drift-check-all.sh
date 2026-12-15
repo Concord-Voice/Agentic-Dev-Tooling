@@ -9,22 +9,22 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 MASTER="${SHARED_MASTER:-$(cd "$HERE/.." && pwd)}"
 CHECK="$HERE/drift-check-shared.sh"
 die() { echo "drift-check-all: $*" >&2; exit 2; }
-[ -x "$CHECK" ] || die "drift-check-shared.sh not found or not executable at $CHECK"
+[[ -x "$CHECK" ]] || die "drift-check-shared.sh not found or not executable at $CHECK"
 
 # Explicit args if given, else auto-discover sibling git repos (of the Master) with a .claude/ dir.
 list_consumers() {
-  if [ "$#" -gt 0 ]; then printf '%s\n' "$@"; return; fi
+  if [[ "$#" -gt 0 ]]; then printf '%s\n' "$@"; return; fi
   local org d base abs; org="$(dirname "$MASTER")"
   for d in "$org"/* "$org"/.*; do
-    [ -d "$d" ] || continue
+    [[ -d "$d" ]] || continue
     base="$(basename "$d")"
     case "$base" in
       .|..) continue ;;
       *) ;;
     esac
-    { [ -d "$d/.git" ] || [ -f "$d/.git" ]; } || continue
-    [ -d "$d/.claude" ] || continue
-    abs="$(cd "$d" && pwd)"; [ "$abs" = "$MASTER" ] && continue
+    { [[ -d "$d/.git" ]] || [[ -f "$d/.git" ]]; } || continue
+    [[ -d "$d/.claude" ]] || continue
+    abs="$(cd "$d" && pwd)"; [[ "$abs" = "$MASTER" ]] && continue
     printf '%s\n' "$abs"
   done
 }
@@ -32,13 +32,13 @@ list_consumers() {
 rc=0; count=0; drifted=""
 echo "drift-check-all: Master=$MASTER"
 while IFS= read -r repo; do
-  [ -n "$repo" ] || continue
+  [[ -n "$repo" ]] || continue
   count=$((count + 1))
   echo "=== $repo ==="
   if SHARED_MASTER="$MASTER" "$CHECK" "$repo"; then :; else rc=1; drifted="$drifted $(basename "$repo")"; fi
 done < <(list_consumers "$@")
-[ "$count" -gt 0 ] || die "no wired consumers found under $(dirname "$MASTER")"
-if [ "$rc" -eq 0 ]; then
+[[ "$count" -gt 0 ]] || die "no wired consumers found under $(dirname "$MASTER")"
+if [[ "$rc" -eq 0 ]]; then
   echo "drift-check-all: OK — all $count consumer(s) in sync with the Master"
 else
   echo "drift-check-all: DRIFT in:$drifted  — run scripts/sync-all.sh to resync"

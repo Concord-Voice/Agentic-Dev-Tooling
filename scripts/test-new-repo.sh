@@ -26,22 +26,22 @@ mkdir -p "$TMP/newrepo"; git -C "$TMP/newrepo" init -q
 "$SCRIPT" "$TMP/newrepo"
 
 # Symlink-safe categories are symlinked.
-[ -L "$TMP/newrepo/.claude/hooks" ]   || fail "T1: .claude/hooks not a symlink"
-[ -L "$TMP/newrepo/.claude/rules" ]   || fail "T1: .claude/rules not a symlink"
-[ -L "$TMP/newrepo/.claude/settings.json" ] || fail "T1: .claude/settings.json not a symlink"
+[[ -L "$TMP/newrepo/.claude/hooks" ]]   || fail "T1: .claude/hooks not a symlink"
+[[ -L "$TMP/newrepo/.claude/rules" ]]   || fail "T1: .claude/rules not a symlink"
+[[ -L "$TMP/newrepo/.claude/settings.json" ]] || fail "T1: .claude/settings.json not a symlink"
 
 # Skills/agents are REAL copies (not symlinks), with the Master's content.
-[ -d "$TMP/newrepo/.claude/skills/ci-status" ] && [ ! -L "$TMP/newrepo/.claude/skills/ci-status" ] || fail "T1: skills/ci-status should be a real dir (sync-shared)"
-[ "$(cat "$TMP/newrepo/.claude/skills/ci-status/SKILL.md")" = "skill" ] || fail "T1: ci-status content not copied"
-[ -f "$TMP/newrepo/.claude/agents/code-reviewer.md" ] && [ ! -L "$TMP/newrepo/.claude/agents/code-reviewer.md" ] || fail "T1: agents/code-reviewer.md should be a real file (sync-shared)"
+[[ -d "$TMP/newrepo/.claude/skills/ci-status" ]] && [[ ! -L "$TMP/newrepo/.claude/skills/ci-status" ]] || fail "T1: skills/ci-status should be a real dir (sync-shared)"
+[[ "$(cat "$TMP/newrepo/.claude/skills/ci-status/SKILL.md")" = "skill" ]] || fail "T1: ci-status content not copied"
+[[ -f "$TMP/newrepo/.claude/agents/code-reviewer.md" ]] && [[ ! -L "$TMP/newrepo/.claude/agents/code-reviewer.md" ]] || fail "T1: agents/code-reviewer.md should be a real file (sync-shared)"
 
 # repo-config.json seeded as {}.
-[ -f "$TMP/newrepo/.claude/repo-config.json" ] || fail "T1: .claude/repo-config.json not created"
+[[ -f "$TMP/newrepo/.claude/repo-config.json" ]] || fail "T1: .claude/repo-config.json not created"
 jq -e '. == {}' "$TMP/newrepo/.claude/repo-config.json" > /dev/null || fail "T1: repo-config.json not equal to {}"
 
 # --- Test 2: idempotency ---
 "$SCRIPT" "$TMP/newrepo"
-[ -d "$TMP/newrepo/.claude/skills/ci-status" ] && [ ! -L "$TMP/newrepo/.claude/skills/ci-status" ] || fail "T2: ci-status not a real dir after second run"
+[[ -d "$TMP/newrepo/.claude/skills/ci-status" ]] && [[ ! -L "$TMP/newrepo/.claude/skills/ci-status" ]] || fail "T2: ci-status not a real dir after second run"
 jq -e '. == {}' "$TMP/newrepo/.claude/repo-config.json" > /dev/null || fail "T2: repo-config.json changed on second run"
 
 # --- Test 3: existing repo-config.json is NOT clobbered ---

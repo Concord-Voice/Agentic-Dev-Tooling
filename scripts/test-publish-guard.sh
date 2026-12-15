@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 fails=0
 t() { local desc=$1 want=$2; shift 2
   if "$@" >/dev/null 2>&1; then got=0; else got=$?; fi
-  [ "$got" = "$want" ] && echo "ok: $desc" || { echo "FAIL: $desc (want exit $want, got $got)"; fails=1; }; }
+  [[ "$got" = "$want" ]] && echo "ok: $desc" || { echo "FAIL: $desc (want exit $want, got $got)"; fails=1; }; }
 
 # This file is NOT excluded from the guard's own tree-wide scan (it used to be, which
 # blinded the guard to everything in here). To keep it scannable, every fixture id below

@@ -25,18 +25,18 @@ git -C "$tmp_gemini" init -q
 git -C "$tmp_antigravity" init -q
 
 ./install.sh codex --project "$tmp_codex"
-[ -f "$tmp_codex/AGENTS.md" ] || { echo "FAIL: no AGENTS.md"; exit 1; }
+[[ -f "$tmp_codex/AGENTS.md" ]] || { echo "FAIL: no AGENTS.md"; exit 1; }
 ls "$tmp_codex/.agents/skills"/*/SKILL.md >/dev/null 2>&1 || { echo "FAIL: no codex skills"; exit 1; }
 
 ./install.sh copilot --project "$tmp_copilot" | tee "$tmp_copilot/cop.out"
 grep -qi "hooks.*not supported\|skip" "$tmp_copilot/cop.out" || { echo "FAIL: no copilot hook warning"; exit 1; }
-[ -f "$tmp_copilot/.github/copilot-instructions.md" ] || { echo "FAIL: no copilot instructions"; exit 1; }
+[[ -f "$tmp_copilot/.github/copilot-instructions.md" ]] || { echo "FAIL: no copilot instructions"; exit 1; }
 
 ./install.sh gemini --project "$tmp_gemini"
-[ -f "$tmp_gemini/GEMINI.md" ] || { echo "FAIL: no GEMINI.md"; exit 1; }
+[[ -f "$tmp_gemini/GEMINI.md" ]] || { echo "FAIL: no GEMINI.md"; exit 1; }
 
 ./install.sh antigravity --project "$tmp_antigravity"
-[ -f "$tmp_antigravity/AGENTS.md" ] || { echo "FAIL: no antigravity AGENTS.md"; exit 1; }
+[[ -f "$tmp_antigravity/AGENTS.md" ]] || { echo "FAIL: no antigravity AGENTS.md"; exit 1; }
 ls "$tmp_antigravity/.agents/skills"/*/SKILL.md >/dev/null 2>&1 || { echo "FAIL: no antigravity skills"; exit 1; }
 
 # No-clobber regression (Task 10 review, CRITICAL): rulesync-generated output
@@ -68,14 +68,14 @@ grep -qF "$marker" "$tmp_antigravity/.agents/skills/dev-lifecycle/SKILL.md" || {
 # Every hook a converted config runs must exist in the target, or the hook just errors.
 for t in "$tmp_codex" "$tmp_copilot" "$tmp_antigravity"; do
   while IFS= read -r h; do
-    [ -x "$t/$h" ] || { echo "FAIL: $t config runs $h, which was not installed"; exit 1; }
+    [[ -x "$t/$h" ]] || { echo "FAIL: $t config runs $h, which was not installed"; exit 1; }
   done < <(grep -rhoE '\.claude/hooks/[a-z-]+\.sh' "$t" --exclude-dir=.claude | sort -u)
 done
 
 # Installed skills source scripts/repo-config.sh from the project root.
 for t in "$tmp_codex" "$tmp_antigravity"; do
   grep -rqF 'scripts/repo-config.sh' "$t/.agents/skills" || { echo "FAIL: expected a skill that sources the helper in $t"; exit 1; }
-  [ -f "$t/scripts/repo-config.sh" ] || { echo "FAIL: $t skills source scripts/repo-config.sh, which was not installed"; exit 1; }
+  [[ -f "$t/scripts/repo-config.sh" ]] || { echo "FAIL: $t skills source scripts/repo-config.sh, which was not installed"; exit 1; }
 done
 
 # A standalone target's skill must resolve its own executable helpers at the

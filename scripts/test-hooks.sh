@@ -5,7 +5,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 HOOKS_DIR="${HOOKS_DIR:-$HERE/../plugins/guardrails/hooks}"   # override for repos where hooks don't live at plugins/guardrails/hooks
 HOOKS="$(cd "$HOOKS_DIR" 2>/dev/null && pwd)"
-[ -n "$HOOKS" ] && [ -d "$HOOKS" ] || { echo "FAIL: cannot resolve hooks dir ($HOOKS_DIR)" >&2; exit 1; }
+[[ -n "$HOOKS" ]] && [[ -d "$HOOKS" ]] || { echo "FAIL: cannot resolve hooks dir ($HOOKS_DIR)" >&2; exit 1; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 # Run hooks with the interpreter their shebang names (bash 3.2 on macOS), not the PATH bash.
 HOOK_BASH=/bin/bash; [[ -x "$HOOK_BASH" ]] || HOOK_BASH=bash
@@ -32,7 +32,7 @@ ctx() { # ctx <hook> <event> <stdin-json> ; echoes "rc|additionalContext"; fails
 
 # ---- No config present: protect-sensitive allows everything; test-reminder silent ----
 rm -f "$TMP/.claude/repo-config.json"
-[ "$(run protect-sensitive.sh services/auth/login.go)" = "0|" ] || fail "protect: no-config should allow (rc0, no stderr)"
+[[ "$(run protect-sensitive.sh services/auth/login.go)" = "0|" ]] || fail "protect: no-config should allow (rc0, no stderr)"
 [[ "$(ctx test-reminder.sh PostToolUse "$(fp_json src/foo.go)")" = "0|" ]] || fail "test-reminder: no-config should be silent"
 
 # ---- With config: protect-sensitive blocks a matching pattern, allows a non-match ----
@@ -43,9 +43,9 @@ cat > "$TMP/.claude/repo-config.json" <<'JSON'
   "test_paths": { "source_ext":["go"], "skip_ext":["md"], "test_skip_re":"_test\\.go$", "remaps":[], "docs_reminder":"DOCS-REMINDER" }
 } }
 JSON
-out="$(run protect-sensitive.sh "$TMP/services/auth/login.go")"; [ "${out%%"|"*}" = "2" ] || fail "protect: should BLOCK /auth/ (got $out)"
+out="$(run protect-sensitive.sh "$TMP/services/auth/login.go")"; [[ "${out%%"|"*}" = "2" ]] || fail "protect: should BLOCK /auth/ (got $out)"
 echo "$out" | grep -q "BLOCKED" || fail "protect: missing BLOCKED message"
-[ "$(run protect-sensitive.sh "$TMP/src/util.go")" = "0|" ] || fail "protect: non-match should allow"
+[[ "$(run protect-sensitive.sh "$TMP/src/util.go")" = "0|" ]] || fail "protect: non-match should allow"
 
 # ---- test-reminder: reads its config from the default branch only ----
 # A git fixture whose origin/HEAD carries the config above; its working tree carries a different,
@@ -93,46 +93,46 @@ for c in "git push --force origin main" "git push -f" "git reset --hard HEAD~1" 
          "timeout 5 bash -c 'rm -rf build'" "sudo -u root bash -c 'rm -rf build'" "bash -e -c 'rm -rf build'" \
          "find . -exec sh -c 'rm -rf x' _ {} \\;" \
          "git branch -D feature/x" "env CLAUDE_HOOK_ALLOW_BRANCH_DELETE=1 git branch -D feature/x" "env CLAUDE_HOOK_ALLOW_BRANCH_DELETE=1 git branch -D \\\"feature/x\\\"" "git commit -m 'Document bash -c \\\"rm -rf build\\\"'"; do
-  [ "$(dc "$c")" = 2 ] || fail "destructive: should block: $c"
+  [[ "$(dc "$c")" = 2 ]] || fail "destructive: should block: $c"
 done
 for c in "git push --force-with-lease origin b" "git push -u origin b" "git reset --soft HEAD~1" "rm file.txt" "git checkout -- src/a.ts" "npm run format" \
          "git commit -m 'fix git reset --hard docs'" "git commit -m 'document git push --force handling'" \
          "git push --force-with-lease --force-if-includes origin topic" "git restore --staged ." \
          "git commit -m 'Prevent rm -rf from running'" "git -C \\\"/tmp/a b\\\" status" "time make test" "git -c user.name=\\\"A B\\\" status" \
          "git rm -r --cached node_modules" "git -C sub rm -r old"; do
-  [ "$(dc "$c")" = 0 ] || fail "destructive: should allow: $c"
+  [[ "$(dc "$c")" = 0 ]] || fail "destructive: should allow: $c"
 done
 
 # ---- auto-format: empty/absent file path is a clean no-op ----
-[ "$(run auto-format.sh "")" = "0|" ] || fail "auto-format: empty path should no-op"
+[[ "$(run auto-format.sh "")" = "0|" ]] || fail "auto-format: empty path should no-op"
 
 # ---- auto-format: never fetch prettier through npx; only the installed binary runs ----
 mkdir -p "$TMP/fmt/bin"; printf '{}\n' > "$TMP/fmt/.prettierrc"; printf 'x\n' > "$TMP/fmt/a.md"
 printf '#!/bin/sh\ntouch "%s/npx-ran"\n' "$TMP/fmt" > "$TMP/fmt/bin/npx"; chmod +x "$TMP/fmt/bin/npx"
 PATH="$TMP/fmt/bin:$PATH" run auto-format.sh "$TMP/fmt/a.md" >/dev/null
-[ ! -e "$TMP/fmt/npx-ran" ] || fail "auto-format: ran npx with no installed prettier"
+[[ ! -e "$TMP/fmt/npx-ran" ]] || fail "auto-format: ran npx with no installed prettier"
 mkdir -p "$TMP/fmt/node_modules/.bin"
 printf '#!/bin/sh\ntouch "%s/prettier-ran"\n' "$TMP/fmt" > "$TMP/fmt/node_modules/.bin/prettier"; chmod +x "$TMP/fmt/node_modules/.bin/prettier"
 run auto-format.sh "$TMP/fmt/a.md" >/dev/null
-[ -e "$TMP/fmt/prettier-ran" ] || fail "auto-format: installed prettier did not run"
+[[ -e "$TMP/fmt/prettier-ran" ]] || fail "auto-format: installed prettier did not run"
 # A hoisted install in an ancestor between the config dir and REPO_ROOT is found.
 mkdir -p "$TMP/ws/pkg" "$TMP/ws/node_modules/.bin"; printf '{}\n' > "$TMP/ws/pkg/.prettierrc"; printf 'x\n' > "$TMP/ws/pkg/a.md"
 printf '#!/bin/sh\ntouch "%s/hoisted-ran"\n' "$TMP/ws" > "$TMP/ws/node_modules/.bin/prettier"; chmod +x "$TMP/ws/node_modules/.bin/prettier"
 run auto-format.sh "$TMP/ws/pkg/a.md" >/dev/null
-[ -e "$TMP/ws/hoisted-ran" ] || fail "auto-format: hoisted prettier in an intermediate dir did not run"
+[[ -e "$TMP/ws/hoisted-ran" ]] || fail "auto-format: hoisted prettier in an intermediate dir did not run"
 
 # ---- protect-applied-migrations: no migrations dir in the repo => nothing to
 # protect, allow (rc0, no stderr) — regression test for the fail-open fix:
 # realpath used to fail closed and block EVERY Edit when the dir was absent.
 rm -rf "$TMP/migrations"
-[ "$(run protect-applied-migrations.sh "$TMP/migrations/000001_init.up.sql")" = "0|" ] \
+[[ "$(run protect-applied-migrations.sh "$TMP/migrations/000001_init.up.sql")" = "0|" ]] \
   || fail "protect-applied-migrations: missing migrations dir should allow (rc0, no stderr)"
 
 # ---- protect-applied-migrations: dir present, existing migration file => BLOCKED ----
 mkdir -p "$TMP/migrations"
 : > "$TMP/migrations/000001_init.up.sql"
 out="$(run protect-applied-migrations.sh "$TMP/migrations/000001_init.up.sql")"
-[ "${out%%"|"*}" = "2" ] || fail "protect-applied-migrations: should BLOCK an existing migration file (got $out)"
+[[ "${out%%"|"*}" = "2" ]] || fail "protect-applied-migrations: should BLOCK an existing migration file (got $out)"
 echo "$out" | grep -q "BLOCKED" || fail "protect-applied-migrations: missing BLOCKED message"
 # A `..` or `.` segment inside the missing part of a path fails closed: a later mkdir
 # could make the path reach an existing migration.
@@ -197,7 +197,7 @@ rm -rf "$TMP/migrations"
 cat > "$TMP/.claude/repo-config.json" <<'JSON'
 { "hooks": { "protected_patterns": ["[unbalanced"] } }
 JSON
-out="$(run protect-sensitive.sh "$TMP/src/whatever.go")"; [ "${out%%"|"*}" = "2" ] || fail "protect: invalid regex must fail closed (got $out)"
+out="$(run protect-sensitive.sh "$TMP/src/whatever.go")"; [[ "${out%%"|"*}" = "2" ]] || fail "protect: invalid regex must fail closed (got $out)"
 echo "$out" | grep -q "invalid regex" || fail "protect: invalid-regex message missing"
 
 # ---- Marker-bypass engine (requires a git repo + branch; markers live under $HOME) ----

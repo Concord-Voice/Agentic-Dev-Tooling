@@ -11,10 +11,10 @@ MASTER="${SHARED_MASTER:-$(cd "$HERE/.." && pwd)}"
 # Same precedence as sync-shared-safe.py: an Internal Master's root manifest wins over the
 # public config/ mirror, so the drift check validates the inventory that sync installed.
 MANIFEST="$MASTER/shared-manifest.json"
-[ -f "$MANIFEST" ] || MANIFEST="$MASTER/config/shared-manifest.json"
+[[ -f "$MANIFEST" ]] || MANIFEST="$MASTER/config/shared-manifest.json"
 die() { echo "drift-check-shared: $*" >&2; exit 2; }
 command -v jq >/dev/null 2>&1 || die "jq required"
-[ -f "$MANIFEST" ] || die "manifest not found: $MANIFEST"
+[[ -f "$MANIFEST" ]] || die "manifest not found: $MANIFEST"
 jq empty "$MANIFEST" 2>/dev/null || die "manifest is not valid JSON: $MANIFEST"
 # Validate shape: shared_skills/shared_agents must be arrays of strings (not just valid JSON).
 jq -e '((.shared_skills // []) | type=="array") and ((.shared_agents // []) | type=="array") and ([(.shared_skills // [])[], (.shared_agents // [])[]] | all(type=="string"))' "$MANIFEST" >/dev/null 2>&1 \
@@ -27,7 +27,7 @@ unsafe="$(jq -r '[.shared_skills[]?, .shared_agents[]?] | map(select(
     or startswith("/")
     or (split("/") | any(. == "" or . == "." or . == ".."))
   )) | .[]?' "$MANIFEST")"
-[ -z "$unsafe" ] || die "unsafe manifest entry name(s) (segments must match ^[A-Za-z0-9._-]+\$, no . or .. or absolute paths): $unsafe"
+[[ -z "$unsafe" ]] || die "unsafe manifest entry name(s) (segments must match ^[A-Za-z0-9._-]+\$, no . or .. or absolute paths): $unsafe"
 
 # Resolve a manifest entry to its source path in the Master. Entries are repo-relative paths
 # (e.g. "plugins/core-lifecycle/skills/ci-status") since skills/agents moved under plugins/.
@@ -36,22 +36,23 @@ unsafe="$(jq -r '[.shared_skills[]?, .shared_agents[]?] | map(select(
 # Master checkout — and the manifests consumers already have — keep working unchanged.
 # Must stay in sync with the identical helper in sync-shared.sh.
 resolve_src() { # resolve_src <category> <manifest-entry> <suffix>
-  case "$2" in
-    */*) printf '%s' "$MASTER/$2$3" ;;
-    *)   printf '%s' "$MASTER/$1/$2$3" ;;
+  local category="$1" entry="$2" suffix="$3"
+  case "$entry" in
+    */*) printf '%s' "$MASTER/$entry$suffix" ;;
+    *)   printf '%s' "$MASTER/$category/$entry$suffix" ;;
   esac
 }
-REPO="${1:-}"; [ -n "$REPO" ] || die "usage: drift-check-shared.sh <consumer-repo-path>"
+REPO="${1:-}"; [[ -n "$REPO" ]] || die "usage: drift-check-shared.sh <consumer-repo-path>"
 REPO="$(cd "$REPO" 2>/dev/null && pwd)" || die "consumer repo not found: ${1}"
 
 # Pre-flight: the manifest is canonical — every entry must exist in the Master, else the manifest
 # itself is broken. Fail fast rather than returning a misleading OK.
 missing=""
-while IFS= read -r e; do [ -n "$e" ] && { [ -e "$(resolve_src skills "$e" "")" ]    || missing="$missing skills:$e"; }; done \
+while IFS= read -r e; do [[ -n "$e" ]] && { [[ -e "$(resolve_src skills "$e" "")" ]]    || missing="$missing skills:$e"; }; done \
   < <(jq -r '.shared_skills[]?' "$MANIFEST")
-while IFS= read -r e; do [ -n "$e" ] && { [ -e "$(resolve_src agents "$e" ".md")" ] || missing="$missing agents:$e"; }; done \
+while IFS= read -r e; do [[ -n "$e" ]] && { [[ -e "$(resolve_src agents "$e" ".md")" ]] || missing="$missing agents:$e"; }; done \
   < <(jq -r '.shared_agents[]?' "$MANIFEST")
-[ -z "$missing" ] || die "manifest entries not found in Master (fix shared-manifest.json):$missing"
+[[ -z "$missing" ]] || die "manifest entries not found in Master (fix shared-manifest.json):$missing"
 
 # A consumer records an intentional overlay in .claude/agentic-protected-paths.json, which
 # install.sh and sync-shared.sh already leave unchanged. Report those items as OVERLAY, not
