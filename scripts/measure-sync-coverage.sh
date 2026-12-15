@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Measure the sync and profile CLIs while their integration tests exercise them.
+# Measure the sync and profile CLIs while their integration tests exercise them, and
+# write lcov for the design-panel workflow from its node test run.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-OUTPUT="${1:?usage: measure-sync-coverage.sh OUTPUT_XML}"
+OUTPUT="${1:?usage: measure-sync-coverage.sh OUTPUT_XML OUTPUT_LCOV}"
+JS_OUTPUT="${2:?usage: measure-sync-coverage.sh OUTPUT_XML OUTPUT_LCOV}"
 cd "$ROOT"
 SYNC_REAL_PYTHON="${SYNC_COVERAGE_PYTHON:-$(command -v python3)}"
 "$SYNC_REAL_PYTHON" -m coverage --version >/dev/null
@@ -33,6 +35,7 @@ bash "$ROOT/scripts/test-native-agents.sh"
 "$SYNC_REAL_PYTHON" -m coverage run --parallel-mode "$ROOT/scripts/test-claude-architect.py"
 "$SYNC_REAL_PYTHON" -m coverage run --parallel-mode "$ROOT/scripts/test-protected-sonar.py"
 "$SYNC_REAL_PYTHON" -m coverage run --parallel-mode "$ROOT/scripts/test-weekly-deps-risk-policy.py"
+DESIGN_PANEL_LCOV="$JS_OUTPUT" bash "$ROOT/scripts/test-design-panel.sh"
 "$SYNC_REAL_PYTHON" -m coverage combine --quiet "$TMP"
 "$SYNC_REAL_PYTHON" -m coverage report --include='*/sync-shared-safe.py' --fail-under=80
 "$SYNC_REAL_PYTHON" -m coverage report --include='*/render-agent-profiles.py' --fail-under=80

@@ -34,12 +34,16 @@ REMOTE = f"https://github.com/{REPO}.git"
 ROOT = Path(__file__).resolve().parents[1]
 CALLER_PATH = ".github/workflows/sonarcloud.yml"
 ARTIFACT, REPORT = "sync-coverage", "sync-coverage.xml"
+JS_ARTIFACT, JS_REPORT = "js-coverage", "js-coverage.lcov"
+# The only lcov records the JS report may hold; anything else is refused.
+LCOV_LINE = re.compile(r"(?:DA:[1-9]\d{0,6},\d{1,9}|L[FH]:\d{1,7}|end_of_record)\Z", re.ASCII)
 SOURCE_DIR = "scripts"  # Compatibility with legacy coverage reports rooted at scripts/.
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 LIVE = ("queued", "in_progress", "requested", "waiting", "pending")
 MAX_API = 2 * 1024 * 1024
 MAX_ZIP = 8 * 1024 * 1024
 MAX_REPORT = 32 * 1024 * 1024
+MAX_LCOV = 1024 * 1024  # One workflow file's lcov is a few KB.
 MAX_FILES = 20000
 MAX_FILE = 16 * 1024 * 1024
 MAX_TOTAL = 256 * 1024 * 1024
@@ -161,18 +165,20 @@ def pr_ok(candidate, pr):
         raise Reject("PR revision moved or is not a same-repository PR to main")
 
 
-def coverage_artifact(api, run_id, head_sha):
-    body = api.request(f"/actions/runs/{run_id}/artifacts?name={ARTIFACT}&per_page=100")
+def coverage_artifact(api, run_id, head_sha, name=ARTIFACT, required=True):
+    body = api.request(f"/actions/runs/{run_id}/artifacts?name={name}&per_page=100")
     items = body.get("artifacts") if isinstance(body, dict) else None
     if not isinstance(items, list):
         raise Reject("artifact inventory malformed")
     # "Re-run failed jobs" keeps the earlier attempt's coverage, so attempts are not told apart by
     # time. Every attempt of a run builds the same head commit; bind to that commit and take the
     # newest artifact.
-    matches = [a for a in items if isinstance(a, dict) and a.get("name") == ARTIFACT
+    matches = [a for a in items if isinstance(a, dict) and a.get("name") == name
                and (a.get("workflow_run") or {}).get("id") == run_id
                and (a.get("workflow_run") or {}).get("head_sha") == head_sha]
     if not matches:
+        if not required:
+            return None  # A caller run from before JS coverage existed uploads none.
         raise Reject("coverage artifact missing")
     meta = max(matches, key=lambda a: (timestamp(a.get("created_at")), a.get("id") if positive(a.get("id")) else 0))
     if (not positive(meta.get("id")) or meta.get("expired") is not False
@@ -181,15 +187,16 @@ def coverage_artifact(api, run_id, head_sha):
     return api.request(f"/actions/artifacts/{meta['id']}/zip", MAX_ZIP, binary=True)
 
 
-def one_zip(data):
+def one_zip(data, report=REPORT, limit=None):
+    limit = MAX_REPORT if limit is None else limit
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             entries = archive.infolist()
-            if (len(entries) != 1 or entries[0].filename != REPORT or entries[0].flag_bits & 1
-                    or not 0 < entries[0].file_size <= MAX_REPORT):
+            if (len(entries) != 1 or entries[0].filename != report or entries[0].flag_bits & 1
+                    or not 0 < entries[0].file_size <= limit):
                 raise Reject("coverage ZIP shape invalid")
             with archive.open(entries[0]) as stream:
-                content = stream.read(MAX_REPORT + 1)
+                content = stream.read(limit + 1)
     except (zipfile.BadZipFile, EOFError, OSError, ValueError, NotImplementedError):
         raise Reject("coverage ZIP invalid") from None
     if len(content) != entries[0].file_size:
@@ -238,6 +245,43 @@ def coverage_report(content, files, base):
         return DET.tostring(root, encoding="utf-8", xml_declaration=True)
     except RecursionError:
         raise Reject("coverage report XML invalid") from None
+
+
+LCOV_INVALID = "JS coverage report record invalid"
+
+
+def lcov_source(path, files, seen, base):
+    """Return the re-rooted SF line for `path`, a JS file in the tree not named before."""
+    name = safe_path(path)
+    if name not in files or not name.endswith((".js", ".mjs", ".cjs")):
+        raise Reject("JS coverage report names a file outside the PR tree")
+    if name in seen:
+        raise Reject(LCOV_INVALID)
+    seen.add(name)
+    return f"SF:{base / name}"
+
+
+def lcov_report(content, files, base):
+    """Return the lcov report with each SF re-rooted at `base`, naming only JS files in the tree."""
+    try:
+        lines = content.decode("utf-8").split("\n")
+    except UnicodeDecodeError:
+        raise Reject("JS coverage report is not UTF-8") from None
+    if lines[-1] == "":
+        lines.pop()
+    out, seen, open_record = [], set(), False
+    for line in lines:
+        if line.startswith("SF:") and not open_record:
+            out.append(lcov_source(line[3:], files, seen, base))
+            open_record = True
+        elif open_record and LCOV_LINE.match(line):
+            out.append(line)
+            open_record = line != "end_of_record"
+        else:
+            raise Reject(LCOV_INVALID)
+    if open_record or not out:
+        raise Reject(LCOV_INVALID)
+    return ("\n".join(out) + "\n").encode("utf-8")
 
 
 def git(repo, *args, limit=MAX_API):
@@ -307,32 +351,44 @@ def property_value(value):
     return "".join(out)
 
 
-def properties(repo, pr, candidate, report):
+def properties(repo, pr, candidate, report, js_report=None):
     text = (ROOT / "sonar-project.properties").read_text(encoding="utf-8")
     extra = (f"sonar.pullrequest.key={candidate['pr_number']}",
              f"sonar.pullrequest.branch={property_value(pr['head'].get('ref'))}",
              "sonar.pullrequest.base=main",
              f"sonar.scm.revision={candidate['head_sha']}",
              f"sonar.python.coverage.reportPaths={property_value(str(report))}")
+    if js_report:
+        extra += (f"sonar.javascript.lcov.reportPaths={property_value(str(js_report))}",)
     (repo / "sonar-project.properties").write_text(text.rstrip() + "\n" + "\n".join(extra) + "\n",
                                                    encoding="utf-8")
 
 
 def prepare(candidate, directory, report, api, remote=REMOTE):
-    if directory.exists() or report.exists() or not directory.parent.is_dir():
+    js_report = report.with_suffix(".lcov")
+    if js_report == report:
+        raise Reject("coverage output must not end in .lcov")
+    if directory.exists() or report.exists() or js_report.exists() or not directory.parent.is_dir():
         raise Reject("analysis outputs must be absent with an existing parent")
     run_id, attempt = candidate["caller_run_id"], candidate["caller_run_attempt"]
     run = api.request(f"/actions/runs/{run_id}/attempts/{attempt}")
     check_caller(candidate, run, api.request(f"/pulls/{candidate['pr_number']}"))
     content = one_zip(coverage_artifact(api, run_id, candidate["head_sha"]))
+    js_zip = coverage_artifact(api, run_id, candidate["head_sha"], JS_ARTIFACT, required=False)
+    js_content = one_zip(js_zip, JS_REPORT, MAX_LCOV) if js_zip is not None else None
     staging = Path(tempfile.mkdtemp(prefix="protected-sonar-", dir=directory.parent))
     try:
         repo = staging / "analysis"
         files = checkout(repo, candidate, remote)
-        report.write_bytes(coverage_report(content, files, directory))
+        # Validate everything before writing anything, so a rejection leaves no output behind.
+        xml = coverage_report(content, files, directory)
+        lcov = lcov_report(js_content, files, directory) if js_content is not None else None
         pr = api.request(f"/pulls/{candidate['pr_number']}")
         pr_ok(candidate, pr)  # A PR move during preparation invalidates the tree.
-        properties(repo, pr, candidate, report)
+        properties(repo, pr, candidate, report, js_report if lcov else None)
+        report.write_bytes(xml)
+        if lcov:
+            js_report.write_bytes(lcov)
         os.replace(repo, directory)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
