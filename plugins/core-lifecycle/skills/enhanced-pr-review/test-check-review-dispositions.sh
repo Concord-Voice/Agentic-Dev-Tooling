@@ -771,6 +771,14 @@ run_shim "Assertion 2: companion PR is merged -> pass" 0 "$COMPANION_DOC" \
 merge_sites=0
 for skill in "$(dirname "$SCRIPT")/SKILL.md" "$(dirname "$SCRIPT")/../dev-lifecycle/SKILL.md"; do
     [[ -f "$skill" ]] || continue
+    # Each skill has at most one review-time run (=1). A second =1 site means a
+    # merge-gate run was flipped to the relaxed value, which the loop below would skip.
+    review_sites=$(grep -cE 'CV_COMPANION_OPEN_OK=1 bash -c "\$GATE_SH" check-review-dispositions' "$skill" || true)
+    if [[ "$review_sites" -le 1 ]]; then
+        printf '  ok   %-52s\n' "at most one review-time site (${skill##*/skills/})"; pass=$((pass+1))
+    else
+        printf '  FAIL %-52s (found %d)\n' "at most one review-time site (${skill##*/skills/})" "$review_sites"; fail=$((fail+1))
+    fi
     while IFS= read -r site; do
         merge_sites=$((merge_sites+1))
         gh_shim 'echo "https://github.com/example-org/example-repo/pull/1234 OPEN"; exit 0'
