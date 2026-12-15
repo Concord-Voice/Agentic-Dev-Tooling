@@ -63,6 +63,19 @@ jobs:
             bash "$t"
           done
 
+  hooks-macos:
+    # The guardrail hooks run on developers' Macs: BSD userland and /bin/bash 3.2. The
+    # Ubuntu job above runs every test; this one runs the hook tests on macOS too.
+    name: hook tests (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: protect-sensitive worktree and hook tests
+        run: |
+          set -euo pipefail
+          /bin/bash scripts/test-protect-sensitive-worktree.sh
+          bash scripts/test-hooks.sh
+
   platform-smoke:
     name: platform smoke (rulesync)
     runs-on: ubuntu-latest

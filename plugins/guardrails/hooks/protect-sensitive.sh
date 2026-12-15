@@ -78,16 +78,17 @@ set -o pipefail
 # Two values as two lines: the accumulator idiom used for scan text, cwd and alias sets.
 join_lines() { local first="$1" second="$2"; printf '%s\n%s' "$first" "$second"; }
 
-# bypass_marker_path <canonical project root> — prints this branch's marker path:
+# bypass_marker_path <canonical project root> [branch dir] — prints the marker path for the
+# branch checked out at <branch dir> (default: the current directory):
 #   $HOME/.claude/hook-bypass/<repo-key>/<branch-key>.txt
 # <repo-key> is the root without its leading "/", with "_" written as "_u", a space as "_w"
 # and "/" as "__". The encoding is one-to-one, so two roots never share a key; a root with any
 # other character gets no marker. <branch-key> is the current branch encoded the same way
 # ("_" as "_u", then "/" as "__"); a branch with a character outside [A-Za-z0-9._/-] gets none.
 bypass_marker_path() {
-  local root="$1" branch branch_key repo_key root_ok='^[A-Za-z0-9._ /-]+$'
+  local root="$1" bdir="${2:-.}" branch branch_key repo_key root_ok='^[A-Za-z0-9._ /-]+$'
   [[ "$root" == /?* && "${HOME%/}" == /?* ]] || return 1
-  branch=$(git branch --show-current 2>/dev/null) || return 1
+  branch=$(git -C "$bdir" branch --show-current 2>/dev/null) || return 1
   [[ "$branch" =~ ^[A-Za-z0-9._/-]+$ ]] || return 1
   branch_key="${branch//_/_u}"; branch_key="${branch_key//\//__}"
   repo_key="${root#/}"
@@ -176,20 +177,62 @@ COMMAND=$(printf '%s' "$COMMAND" | awk '{
   if (n % 2 == 1) printf "%s", substr($0, 1, length($0) - 1); else print
 }')
 [[ -z "$FILE_PATH" ]] && [[ -z "$COMMAND" ]] && exit 0
-REPO_ROOT="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || echo "")}"
+# WHERE THE CALL RUNS is the hook input's `cwd`. In a worktree session CLAUDE_PROJECT_DIR and
+# this process's directory are the MAIN checkout; only `cwd` is the worktree. Reading the
+# project directory instead resolved relative Bash operands against main (an `rm -rf` of a
+# folder that exists only in the worktree walked nothing) and checked main's marker for a
+# write that lands in the worktree. Input without `cwd` keeps the old behaviour.
+HOOK_CWD=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || true)
+# Fixed before the `cd` below: a relative $0 (`bash .claude/hooks/protect-sensitive.sh`) would
+# otherwise name a file in the call's checkout, which a pull request controls.
+HOOK_DIR=$(cd -- "$(dirname -- "$0")" 2>/dev/null && pwd -P) || { echo "BLOCKED: cannot locate protect-sensitive.sh." >&2; exit 2; }
+START_DIR=$PWD
+PROJ_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || echo "")}"
+if [[ -n "$HOOK_CWD" ]] && ! cd -- "$HOOK_CWD" 2>/dev/null && [[ -n "$COMMAND" ]]; then
+  echo "BLOCKED: cannot enter the working directory $HOOK_CWD to check this command." >&2; exit 2
+fi
+# git_dir <dir> <--absolute-git-dir|--git-common-dir> -- that git directory of the checkout
+# at <dir>, physical.
+git_dir() {
+  local dir="$1" which="$2" g
+  g=$(git -C "$dir" rev-parse "$which" 2>/dev/null) || return 1
+  (cd -- "$dir" && cd -- "$g" && pwd -P)
+}
+# REPO_ROOT is the innermost checkout around `cwd` that belongs to the project's repository
+# (the same git common directory): a registered worktree qualifies, a repository planted
+# inside a checkout never does, so its own config and marker are never read. A `cwd` in the
+# project's own checkout, or in none, keeps the project directory.
+REPO_ROOT="$PROJ_DIR"
+if [[ -n "$HOOK_CWD" && -n "$PROJ_DIR" ]] && PROJ_COMMON=$(git_dir "$PROJ_DIR" --git-common-dir) \
+   && PROJ_GITDIR=$(git_dir "$PROJ_DIR" --absolute-git-dir); then
+  wt_dir=$PWD
+  while wt_top=$(git -C "$wt_dir" rev-parse --show-toplevel 2>/dev/null) && [[ -n "$wt_top" ]]; do
+    if [[ "$(git_dir "$wt_top" --git-common-dir)" == "$PROJ_COMMON" ]]; then
+      [[ "$(git_dir "$wt_top" --absolute-git-dir)" == "$PROJ_GITDIR" ]] || REPO_ROOT="$wt_top"
+      break
+    fi
+    [[ "$wt_top" == / ]] && break
+    wt_dir=$(dirname "$wt_top")
+  done
+fi
 # The repo root reached through symlinks, resolved once. Used to turn a physically
 # resolved path back into a repo-relative one; empty when the root is unknown.
 REPO_REAL=""
 [[ -n "$REPO_ROOT" ]] && REPO_REAL=$(cd "$REPO_ROOT" 2>/dev/null && pwd -P)
-RC_FILE="${REPO_ROOT:+$REPO_ROOT/}.claude/repo-config.json"; [[ -f "$RC_FILE" ]] || RC_FILE=".claude/repo-config.json"
+RC_FILE="${REPO_ROOT:+$REPO_ROOT/}.claude/repo-config.json"; [[ -f "$RC_FILE" ]] || RC_FILE="$START_DIR/.claude/repo-config.json"
+# A worktree's own config can add protection but never remove what the project directory's
+# protects: both are read, as the default branch's is below.
+RC_PROJ=""
+[[ -n "$PROJ_DIR" && "$REPO_ROOT" != "$PROJ_DIR" ]] && RC_PROJ="$PROJ_DIR/.claude/repo-config.json"
 # Protected patterns are the UNION of the working-tree and default-branch configs: a pull
 # request can add protection in its own checkout but cannot remove what the default branch
 # protects. Without the helper or a default branch, the working tree alone applies.
 # shellcheck source=default-branch-config.sh
-. "$(dirname "$0")/default-branch-config.sh" 2>/dev/null
+. "$HOOK_DIR/default-branch-config.sh" 2>/dev/null
 RC_DEFAULT=""
 declare -F rc_default_config >/dev/null && RC_DEFAULT=$(rc_default_config "$REPO_ROOT") || RC_DEFAULT=""
 PROTECTED_PATTERNS=$( { [[ -f "$RC_FILE" ]] && jq -r '.hooks.protected_patterns[]? // empty' "$RC_FILE"
+  [[ -n "$RC_PROJ" && -f "$RC_PROJ" ]] && jq -r '.hooks.protected_patterns[]? // empty' "$RC_PROJ"
   [[ -n "$RC_DEFAULT" ]] && jq -r '.hooks.protected_patterns[]? // empty' <<<"$RC_DEFAULT"; } 2>/dev/null | awk 'NF && !seen[$0]++')
 # No patterns means nothing is protected, so the exit below skips the walk instead of paying
 # for it on every Bash call. The file-tool backstop for the marker folder runs before that
@@ -476,7 +519,7 @@ norm_path() {
 # modes, so an authorization granted for a path holds however the write is spelled.
 marker_allows() {
   local target="$1" marker rel ap
-  marker=$(bypass_marker_path "$REPO_REAL") || return 1
+  marker=$(bypass_marker_path "$REPO_REAL" "$REPO_REAL") || return 1
   marker_trusted "$marker" && [[ "$(wc -c < "$marker" 2>/dev/null || echo 0)" -le 16384 ]] || return 1
   rel="$target"
   [[ -n "$REPO_ROOT" ]] && [[ "$target" = "$REPO_ROOT"/* ]] && rel="${target#"$REPO_ROOT"/}"
