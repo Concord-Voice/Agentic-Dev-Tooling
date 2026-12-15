@@ -210,12 +210,16 @@ class ReportData(unittest.TestCase):
         out = ps.lcov_report(LCOV, {"scripts/panel.js"}, Path("/tmp/analysis"))
         self.assertEqual(out, LCOV.replace(b"SF:", b"SF:/tmp/analysis/"))
         self.assertEqual(ps.one_zip(zipped(ps.JS_REPORT, LCOV), ps.JS_REPORT), LCOV)
+        with patch.object(ps, "MAX_LCOV", 10), self.assertRaisesRegex(ps.Reject, "ZIP shape"):
+            ps.one_zip(zipped(ps.JS_REPORT, LCOV), ps.JS_REPORT, ps.MAX_LCOV)
         bad = (LCOV.replace(b"panel.js", b"other.js"),            # not in the tree
                LCOV.replace(b"scripts/panel.js", b"scripts/tool.py"),  # not a JS file
                LCOV.replace(b"SF:scripts/panel.js", b"SF:/etc/passwd"),
                LCOV.replace(b"DA:2,0", b"FN:2,x"),                 # record type not allowed
                LCOV.replace(b"DA:2,0", b"DA:2,0 trailing"),
                LCOV.replace(b"DA:2,0", "DA:\u0662,0".encode()),  # non-ASCII digit
+               LCOV.replace(b"DA:2,0", b"DA:2,1234567890"),  # past Java int
+               LCOV + LCOV,                                   # same file twice
                LCOV.replace(b"end_of_record\n", b""),             # record left open
                b"DA:1,1\nend_of_record\n",                        # line data before SF
                LCOV + LCOV.replace(b"end_of_record\n", b"SF:scripts/panel.js\n"),
@@ -350,6 +354,10 @@ class Preparation(unittest.TestCase):
         with self.assertRaisesRegex(ps.Reject, "missing"):
             ps.prepare(self.candidate, self.tmp / "analysis", self.tmp / "cov.xml",
                        self.api(artifacts=[other]), remote=self.remote)
+
+    def test_refuses_an_lcov_named_coverage_output(self):
+        with self.assertRaisesRegex(ps.Reject, "must not end in .lcov"):
+            ps.prepare(self.candidate, self.tmp / "analysis", self.tmp / "cov.lcov", self.api())
 
     def test_refuses_existing_outputs(self):
         (self.tmp / "cov.lcov").write_text("")

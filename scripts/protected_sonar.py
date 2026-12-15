@@ -36,13 +36,14 @@ CALLER_PATH = ".github/workflows/sonarcloud.yml"
 ARTIFACT, REPORT = "sync-coverage", "sync-coverage.xml"
 JS_ARTIFACT, JS_REPORT = "js-coverage", "js-coverage.lcov"
 # The only lcov records the JS report may hold; anything else is refused.
-LCOV_LINE = re.compile(r"(?:DA:[1-9]\d{0,6},\d{1,12}|L[FH]:\d{1,7}|end_of_record)\Z", re.ASCII)
+LCOV_LINE = re.compile(r"(?:DA:[1-9]\d{0,6},\d{1,9}|L[FH]:\d{1,7}|end_of_record)\Z", re.ASCII)
 SOURCE_DIR = "scripts"  # Compatibility with legacy coverage reports rooted at scripts/.
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 LIVE = ("queued", "in_progress", "requested", "waiting", "pending")
 MAX_API = 2 * 1024 * 1024
 MAX_ZIP = 8 * 1024 * 1024
 MAX_REPORT = 32 * 1024 * 1024
+MAX_LCOV = 1024 * 1024  # One workflow file's lcov is a few KB.
 MAX_FILES = 20000
 MAX_FILE = 16 * 1024 * 1024
 MAX_TOTAL = 256 * 1024 * 1024
@@ -186,15 +187,16 @@ def coverage_artifact(api, run_id, head_sha, name=ARTIFACT, required=True):
     return api.request(f"/actions/artifacts/{meta['id']}/zip", MAX_ZIP, binary=True)
 
 
-def one_zip(data, report=REPORT):
+def one_zip(data, report=REPORT, limit=None):
+    limit = MAX_REPORT if limit is None else limit
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             entries = archive.infolist()
             if (len(entries) != 1 or entries[0].filename != report or entries[0].flag_bits & 1
-                    or not 0 < entries[0].file_size <= MAX_REPORT):
+                    or not 0 < entries[0].file_size <= limit):
                 raise Reject("coverage ZIP shape invalid")
             with archive.open(entries[0]) as stream:
-                content = stream.read(MAX_REPORT + 1)
+                content = stream.read(limit + 1)
     except (zipfile.BadZipFile, EOFError, OSError, ValueError, NotImplementedError):
         raise Reject("coverage ZIP invalid") from None
     if len(content) != entries[0].file_size:
@@ -253,12 +255,15 @@ def lcov_report(content, files, base):
         raise Reject("JS coverage report is not UTF-8") from None
     if lines[-1] == "":
         lines.pop()
-    out, open_record = [], False
+    out, seen, open_record = [], set(), False
     for line in lines:
         if line.startswith("SF:") and not open_record:
             name = safe_path(line[3:])
             if name not in files or not name.endswith((".js", ".mjs", ".cjs")):
                 raise Reject("JS coverage report names a file outside the PR tree")
+            if name in seen:
+                raise Reject("JS coverage report record invalid")
+            seen.add(name)
             out.append(f"SF:{base / name}")
             open_record = True
         elif open_record and LCOV_LINE.match(line):
@@ -353,6 +358,8 @@ def properties(repo, pr, candidate, report, js_report=None):
 
 def prepare(candidate, directory, report, api, remote=REMOTE):
     js_report = report.with_suffix(".lcov")
+    if js_report == report:
+        raise Reject("coverage output must not end in .lcov")
     if directory.exists() or report.exists() or js_report.exists() or not directory.parent.is_dir():
         raise Reject("analysis outputs must be absent with an existing parent")
     run_id, attempt = candidate["caller_run_id"], candidate["caller_run_attempt"]
@@ -360,7 +367,7 @@ def prepare(candidate, directory, report, api, remote=REMOTE):
     check_caller(candidate, run, api.request(f"/pulls/{candidate['pr_number']}"))
     content = one_zip(coverage_artifact(api, run_id, candidate["head_sha"]))
     js_zip = coverage_artifact(api, run_id, candidate["head_sha"], JS_ARTIFACT, required=False)
-    js_content = one_zip(js_zip, JS_REPORT) if js_zip else None
+    js_content = one_zip(js_zip, JS_REPORT, MAX_LCOV) if js_zip else None
     staging = Path(tempfile.mkdtemp(prefix="protected-sonar-", dir=directory.parent))
     try:
         repo = staging / "analysis"
