@@ -36,6 +36,8 @@ Use native file read and search only when the host has verified they are availab
 - The rule files under `.claude/rules/` and `.claude/rules/domains/` whose `paths:` match
   the area you are designing for (typically backend handlers, the media transport,
   migrations, key handling and deployment config), plus any rule file without `paths:`
+- The `e2ee.md` and `observability.md` rule files, when the repo has them, for any design
+  that touches keys or crypto, or adds logging, wherever that code lives
 - `CLAUDE.md` — repo facts and commands
 
 ## What You Produce
