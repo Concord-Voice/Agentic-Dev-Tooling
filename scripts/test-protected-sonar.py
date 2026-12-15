@@ -125,6 +125,9 @@ def report(filename="scripts/tool.py", extra=""):
             f'</coverage>').encode()
 
 
+LCOV = b"SF:scripts/panel.js\nDA:1,3\nDA:2,0\nLF:2\nLH:1\nend_of_record\n"
+
+
 def zipped(name=ps.REPORT, data=None):
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
@@ -203,6 +206,23 @@ class ReportData(unittest.TestCase):
             with self.assertRaises(ps.Reject):
                 ps.one_zip(data)
 
+    def test_lcov_is_rerooted_and_names_only_tree_js_files(self):
+        out = ps.lcov_report(LCOV, {"scripts/panel.js"}, Path("/tmp/analysis"))
+        self.assertEqual(out, LCOV.replace(b"SF:", b"SF:/tmp/analysis/"))
+        self.assertEqual(ps.one_zip(zipped(ps.JS_REPORT, LCOV), ps.JS_REPORT), LCOV)
+        bad = (LCOV.replace(b"panel.js", b"other.js"),            # not in the tree
+               LCOV.replace(b"scripts/panel.js", b"scripts/tool.py"),  # not a JS file
+               LCOV.replace(b"SF:scripts/panel.js", b"SF:/etc/passwd"),
+               LCOV.replace(b"DA:2,0", b"FN:2,x"),                 # record type not allowed
+               LCOV.replace(b"DA:2,0", b"DA:2,0 trailing"),
+               LCOV.replace(b"end_of_record\n", b""),             # record left open
+               b"DA:1,1\nend_of_record\n",                        # line data before SF
+               LCOV + LCOV.replace(b"end_of_record\n", b"SF:scripts/panel.js\n"),
+               b"", b"\xff\n")
+        for content in bad:
+            with self.assertRaises(ps.Reject, msg=content):
+                ps.lcov_report(content, {"scripts/panel.js", "scripts/tool.py"}, Path("/a"))
+
     def test_property_escaping(self):
         self.assertEqual(ps.property_value("a b=c:d#é\U0001F600"), "a\\ b\\=c\\:d\\#\\u00e9\\ud83d\\ude00")
         for value in ("", "a\nb", "x" * 300, None):
@@ -243,6 +263,7 @@ class Preparation(unittest.TestCase):
         git(remote, "config", "user.name", "t")
         (remote / "scripts").mkdir()
         (remote / "scripts/tool.py").write_text("print(1)\n")
+        (remote / "scripts/panel.js").write_text("a()\nb()\n")
         git(remote, "add", ".")
         git(remote, "commit", "-qm", "base")
         self.base = git(remote, "rev-parse", "HEAD")
@@ -269,6 +290,8 @@ class Preparation(unittest.TestCase):
     def test_prepares_inert_tree_with_trusted_properties(self):
         out, cov = self.tmp / "analysis", self.tmp / "cov.xml"
         ps.prepare(self.candidate, out, cov, self.api(), remote=self.remote)
+        self.assertNotIn("lcov", (out / "sonar-project.properties").read_text())  # no JS artifact, no JS report
+        self.assertFalse(cov.with_suffix(".lcov").exists())
         self.assertFalse((out / "leak").is_symlink())
         self.assertEqual((out / "leak").read_text(), "/etc/passwd")
         props = (out / "sonar-project.properties").read_text()
@@ -278,6 +301,22 @@ class Preparation(unittest.TestCase):
         self.assertIn(f"sonar.scm.revision={self.head}", props)
         self.assertIn(f"<source>{out}</source>", cov.read_text())
         self.assertEqual(git(out, "rev-parse", "HEAD"), self.head)
+
+    def test_js_coverage_artifact_becomes_a_validated_lcov_report(self):
+        js = {"id": 11, "name": ps.JS_ARTIFACT, "created_at": "2026-11-23T10:05:00Z", "expired": False,
+              "workflow_run": {"id": 7, "head_sha": self.head}, "size_in_bytes": 100}
+        sync = {**js, "id": 9, "name": ps.ARTIFACT}
+        out, cov = self.tmp / "analysis", self.tmp / "cov.xml"
+        api = self.api(artifacts=[sync, js])
+        api.responses["/actions/artifacts/11/zip"] = zipped(ps.JS_REPORT, LCOV)
+        ps.prepare(self.candidate, out, cov, api, remote=self.remote)
+        self.assertEqual(cov.with_suffix(".lcov").read_text(), LCOV.decode().replace("SF:", f"SF:{out}/"))
+        self.assertIn(f"sonar.javascript.lcov.reportPaths={cov.with_suffix('.lcov')}", (out / "sonar-project.properties").read_text())
+        api = self.api(artifacts=[sync, js])
+        api.responses["/actions/artifacts/11/zip"] = zipped(ps.JS_REPORT, b"SF:scripts/tool.py\nend_of_record\n")
+        with self.assertRaisesRegex(ps.Reject, "outside the PR tree"):
+            ps.prepare(self.candidate, self.tmp / "analysis2", self.tmp / "cov2.xml", api, remote=self.remote)
+        self.assertFalse((self.tmp / "analysis2").exists())
 
     def test_rejects_pr_that_moves_during_preparation(self):
         api = self.api()
@@ -312,6 +351,9 @@ class Preparation(unittest.TestCase):
                        self.api(artifacts=[other]), remote=self.remote)
 
     def test_refuses_existing_outputs(self):
+        (self.tmp / "cov.lcov").write_text("")
+        with self.assertRaisesRegex(ps.Reject, "absent"):
+            ps.prepare(self.candidate, self.tmp / "analysis", self.tmp / "cov.xml", self.api())
         (self.tmp / "analysis").mkdir()
         with self.assertRaisesRegex(ps.Reject, "absent"):
             ps.prepare(self.candidate, self.tmp / "analysis", self.tmp / "cov.xml", self.api())
