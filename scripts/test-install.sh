@@ -47,14 +47,12 @@ RULESYNC_TRACE="$tmp/rulesync-trace" PATH="$tmp/fake-bin:$PATH" \
 [ -d "$tmp/.claude/agents" ] || fail "agents not installed"
 jq -e '.hooks | length > 0' "$tmp/.claude/settings.json" >/dev/null || fail "hooks not wired"
 # The bypass-marker folder is guarded by settings, not by hook parsing: an Edit deny rule for
-# the file tools and a sandbox denyWrite for shell commands. Both shipped files carry both, and
-# so does a fresh install.
-MARKER_GUARD='(.permissions.deny | index("Edit(~/.claude/hook-bypass/**)") != null)
-  and (.sandbox.filesystem.denyWrite | index("~/.claude/hook-bypass") != null)'
+# the file tools. Both shipped files carry it, and so does a fresh install. No sandbox settings
+# ship: the sandbox rollout was abandoned.
+MARKER_GUARD='(.permissions.deny | index("Edit(~/.claude/hook-bypass/**)") != null) and (has("sandbox") | not)'
 for f in "$HERE/config/base.settings.json" "$HERE/config/consumer-settings.example.json" "$tmp/.claude/settings.json"; do
-  jq -e "$MARKER_GUARD" "$f" >/dev/null || fail "marker-folder deny rule or sandbox denyWrite missing: $f"
+  jq -e "$MARKER_GUARD" "$f" >/dev/null || fail "marker-folder deny rule missing or sandbox settings shipped: $f"
 done
-jq -e '.sandbox | has("enabled") | not' "$tmp/.claude/settings.json" >/dev/null || fail "install set sandbox.enabled"
 # Claude Code matches no call against a Write(path), NotebookEdit(path) or MultiEdit(path) rule;
 # Edit(path) governs every file-writing tool. A shipped rule in that form protects nothing.
 DEAD_RULES='[.permissions // {} | .[]? | arrays | .[] | strings | select(test("^(Write|NotebookEdit|MultiEdit)\\("))] | length == 0'
@@ -180,8 +178,8 @@ pretooluse_after="$(jq '.hooks.PreToolUse | length' "$tmp/.claude/settings.json"
 [[ "$guard_before" == "$(jq -c '{permissions, sandbox}' "$tmp/.claude/settings.json")" ]] \
   || fail "re-running install.sh claude changed permissions or sandbox"
 
-# permissions and sandbox are unioned into an existing project's settings: every project entry
-# is kept, missing base entries are added once, and the project's own sandbox.enabled stays.
+# permissions are unioned into an existing project's settings: every project entry is kept and
+# missing base entries are added once. The project's own sandbox settings stay untouched.
 for enabled in false true; do
   merge_target="$tmp/merge-$enabled"; mkdir -p "$merge_target/.claude"
   jq -n --argjson e "$enabled" '{permissions: {allow: ["Bash(ls)"], deny: ["Bash(curl *)", "Edit(~/.claude/hook-bypass/**)"]},
@@ -192,8 +190,7 @@ for enabled in false true; do
     and (.permissions.deny | index("Bash(curl *)") == 0)
     and ([.permissions.deny[] | select(. == "Edit(~/.claude/hook-bypass/**)")] | length == 1)
     and ($base[0].permissions.deny - .permissions.deny == [])
-    and .sandbox.enabled == $e and .sandbox.excludedCommands == ["docker"]
-    and .sandbox.filesystem.denyWrite == ["~/secret", "~/.claude/hook-bypass"]' \
+    and .sandbox == {enabled: $e, excludedCommands: ["docker"], filesystem: {denyWrite: ["~/secret"]}}' \
     "$merge_target/.claude/settings.json" >/dev/null || fail "permissions/sandbox merge (sandbox.enabled=$enabled): $(jq -c '{permissions, sandbox}' "$merge_target/.claude/settings.json")"
 done
 
@@ -450,5 +447,33 @@ fleet_out="$("$HERE/install.sh" claude --project "$fleet_target" --with-fleet)"
 [ -d "$fleet_target/.claude/skills/supervise" ] || fail "--with-fleet did not install skills/supervise"
 [ -f "$fleet_target/.claude/hooks/session-handshake.sh" ] || fail "--with-fleet did not install hooks/session-handshake.sh"
 printf '%s\n' "$fleet_out" | grep -q "mcp__ccd_session_mgmt" || fail "--with-fleet output missing the session-management MCP note"
+
+# Re-syncs never wire one hook twice: spellings of the same file ("./x.sh", "bash x.sh"),
+# a bare entry next to its anchored copy, and the same matcher in another order are one hook.
+# An adopter's own hook in a shared entry is kept.
+dups="$tmp/dup-hooks"; mkdir -p "$dups/.claude"; git -C "$dups" init -q
+dc=.claude/hooks/destructive-commands.sh; ps=.claude/hooks/protect-sensitive.sh
+anchored='"${CLAUDE_PROJECT_DIR:-.}"/'
+for case_json in \
+  "$(jq -n --arg c "./$dc" '[{matcher:"Bash",hooks:[{type:"command",command:$c}]}]')" \
+  "$(jq -n --arg c "bash $dc" '[{matcher:"Bash",hooks:[{type:"command",command:$c}]}]')" \
+  "$(jq -n --arg a "$dc" --arg b "$anchored$dc" '[{matcher:"Bash",hooks:[{type:"command",command:$a}]},{matcher:"Bash",hooks:[{type:"command",command:$b}]}]')" \
+  "$(jq -n --arg a "$ps" '[{matcher:"Edit",hooks:[{type:"command",command:$a}]},{matcher:"Write",hooks:[{type:"command",command:$a}]}]')" \
+  "$(jq -n --arg a "$dc" '[{matcher:"Bash",hooks:[{type:"command",command:"./my-hook.sh"},{type:"command",command:$a}]},{matcher:"Bash",hooks:[{type:"command",command:$a}]}]')"; do
+  jq -n --argjson pre "$case_json" '{hooks:{PreToolUse:$pre}}' > "$dups/.claude/settings.json"
+  for _ in 1 2; do "$HERE/install.sh" claude --project "$dups" >/dev/null || fail "install into a project with duplicate hook spellings failed"; done
+  for hook in destructive-commands protect-sensitive; do
+    n=$(jq --arg h "$hook" '[.hooks.PreToolUse[].hooks[] | select(.command | test($h))] | length' "$dups/.claude/settings.json")
+    [[ "$n" == 1 ]] || fail "$hook wired $n times after re-sync (case: $case_json)"
+  done
+done
+jq -e '[.hooks.PreToolUse[].hooks[].command] | index("./my-hook.sh") != null' "$dups/.claude/settings.json" >/dev/null \
+  || fail "dedupe dropped the adopter's own hook"
+# A narrower adopter entry in another spelling is widened, never left short of the base matcher.
+jq -n --arg a "./$ps" '{hooks:{PreToolUse:[{matcher:"Edit",hooks:[{type:"command",command:$a}]}]}}' > "$dups/.claude/settings.json"
+"$HERE/install.sh" claude --project "$dups" >/dev/null || fail "install over a narrow ./ hook entry failed"
+want=$(jq -r '.hooks.PreToolUse[] | select(any(.hooks[]; .command | test("protect-sensitive"))) | .matcher | split("|") | sort | join("|")' "$HERE/config/base.settings.json")
+got=$(jq -r '[.hooks.PreToolUse[] | select(any(.hooks[]; .command | test("protect-sensitive"))) | .matcher | split("|")[]] | unique | join("|")' "$dups/.claude/settings.json")
+[[ "$got" == "$want" ]] || fail "narrow ./ protect-sensitive entry covers $got, want $want"
 
 echo ok

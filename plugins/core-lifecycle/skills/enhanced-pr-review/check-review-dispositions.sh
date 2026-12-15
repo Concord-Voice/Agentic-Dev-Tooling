@@ -86,7 +86,10 @@ if [[ -n "$MODE" ]]; then
     requested=${3:-}
     EXPECTED_HEAD=${4:-}
     [[ $# == 4 && "$PR" =~ ^[1-9][0-9]*$ && "$requested" =~ ^[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+$ && "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]] || exit 2
-    case "$MODE" in --maintainer-sources|--formal-state) ;; *) exit 2 ;; esac
+    case "$MODE" in
+        --maintainer-sources|--formal-state) ;;
+        *) exit 2 ;;
+    esac
     exec 2>/dev/null
     export GH_HOST=github.com GH_REPO="github.com/$requested"
     # GitHub repository identity is case-insensitive. Retain its canonical
@@ -723,7 +726,11 @@ if [[ -n "$THREAD_ROWS" ]]; then
                         *)
                             # The PR under review is not a companion to itself: its own
                             # OPEN state would clear the finding with no separate fix.
-                            if [[ "$PR" =~ ^[0-9]+$ ]] && (( 10#$pr_ref == 10#$PR )); then
+                            # Both are digit strings: compare them with leading zeros stripped,
+                            # so no value reads as octal.
+                            ref_n=${pr_ref#"${pr_ref%%[!0]*}"}
+                            pr_n=${PR#"${PR%%[!0]*}"}
+                            if [[ "$PR" =~ ^[0-9]+$ && "${ref_n:-0}" == "${pr_n:-0}" ]]; then
                                 echo "BLOCKING: companion evidence names this PR (#${pr_ref}); a companion is a separate pull request — ${loc}"
                                 fail=1
                             elif [[ "${CV_SKIP_EXISTENCE_CHECKS:-0}" != "1" ]]; then

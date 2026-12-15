@@ -19,11 +19,6 @@
       "Edit(~/.claude/hook-bypass/**)"
     ]
   },
-  "sandbox": {
-    "filesystem": {
-      "denyWrite": ["~/.claude/hook-bypass"]
-    }
-  },
   "hooks": {
     "PreToolUse": [
       { "matcher": "Bash", "hooks": [ { "type": "command", "command": "\"${CLAUDE_PROJECT_DIR:-.}\"/.claude/hooks/destructive-commands.sh" } ] },

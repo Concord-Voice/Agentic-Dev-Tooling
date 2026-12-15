@@ -71,9 +71,30 @@ The hook string-matches the prefix in the command text (NOT the inherited env va
 The hook reads markers only from your home folder, never from the repository, so a pull request cannot supply one. It refuses a marker when the marker or any folder from `~/.claude` down to it is a symlink, is not owned by you, or is spelled differently on disk (another letter case, for example). Write the marker yourself, in your own terminal. The hook does not parse shell commands for marker writes; the settings `install.sh` merges guard the folder instead:
 
 - `permissions.deny` holds `Edit(~/.claude/hook-bypass/**)`, which stops Write, Edit and NotebookEdit. The hook backs it up for file tools only: it refuses any file path with a component named `hook-bypass`, in any letter case, with `..` read both as the kernel walks it and as tidied text, after resolving its folders and following a last-component link chain, even in a repository with no patterns. It also refuses writes to any hard-linked file, which may be a marker under another name.
-- `sandbox.filesystem.denyWrite` holds `~/.claude/hook-bypass`, which stops shell commands and their child processes at the OS level, but only when the sandbox is enabled. The shipped settings do not enable it (planned org-wide).
+**Residual risk:** shell commands are not guarded, so a shell command can write a marker. A session without these settings has no guard at all.
 
-**Residual risk:** with the sandbox off, or with `dangerouslyDisableSandbox` allowed, a shell command can write a marker. A session without these settings has neither guard.
+**Use case.** The `commit-commands:clean_gone` skill iterates over `[gone]` branches and calls `git branch -D` on each. Without this bypass, every `clean_gone` invocation hits the block and requires a 3-step chmod-dance workaround. With the bypass, the skill prepends the prefix to its inner `git branch -D` call and runs end-to-end.
+
+**Detection model.** The hook runs in the shell that *receives* the command, not the shell that *executes* it — so the env var on the actual subprocess (`env VAR=1 cmd`) doesn't propagate to the hook's process. The hook must inspect the command STRING itself. This gives a stricter security guarantee: bypass is only honored when the command literally begins with the prefix; you can't trip it accidentally by exporting `CLAUDE_HOOK_ALLOW_BRANCH_DELETE=1` in your shell.
+
+**Logging.** Every bypass invocation emits `BYPASS: branch delete authorized (CLAUDE_HOOK_ALLOW_BRANCH_DELETE=1): <command>` to stderr. Post-hoc transcript review can identify every bypass event.
+
+**Out of scope.** The bypass is scoped to `git branch -D` ONLY. `git push --force`, `git reset --hard`, `rm -rf`, `pkill`, etc. continue to block unconditionally.
+
+**Plugin-cache customization.** The `commit-commands:clean_gone` skill lives in the upstream plugin cache and must be customized to use the env prefix. The customization is documented in `.claude/rules/plugin-cache-customization.md` (installed there by `install.sh claude`; source: [`docs/rules/plugin-cache-customization.md`](../../../docs/rules/plugin-cache-customization.md)), and the bypass itself is covered by [`scripts/test-hooks.sh`](../../../scripts/test-hooks.sh). The auto-mode classifier blocks agent-side edits to upstream plugin files, so the customization is a one-time manual step after merge (re-applied after each plugin upgrade per the rule file's "Re-applying after a plugin upgrade" procedure).
+
+### `protect-sensitive.sh` — marker file
+
+**Mechanism.** Write a list of authorized file paths, relative to the project root, to `~/.claude/hook-bypass/<repo-key>/<branch-key>.txt`. The hook reads the file and allows edits to listed paths.
+
+- `<repo-key>` is the canonical path of the directory Claude Code was opened in (`CLAUDE_PROJECT_DIR`, else the checkout's top level) without its leading `/`, with each `_` written as `_u`, each space as `_w` and each `/` as `__`. Two paths never share a key. A path with any other character outside `[A-Za-z0-9._ /-]` gets no marker.
+- `<branch-key>` is the current branch encoded the same way: each `_` as `_u`, then each `/` as `__`. A branch with a character outside `[A-Za-z0-9._/-]` gets no marker.
+- `bash .claude/hooks/protect-sensitive.sh --marker-path [project-dir]` prints the path for the current branch.
+
+The hook reads markers only from your home folder, never from the repository, so a pull request cannot supply one. It refuses a marker when the marker or any folder from `~/.claude` down to it is a symlink, is not owned by you, or is spelled differently on disk (another letter case, for example). Write the marker yourself, in your own terminal. The hook does not parse shell commands for marker writes; the settings `install.sh` merges guard the folder instead:
+
+- `permissions.deny` holds `Edit(~/.claude/hook-bypass/**)`, which stops Write, Edit and NotebookEdit. The hook backs it up for file tools only: it refuses any file path with a component named `hook-bypass`, in any letter case, with `..` read both as the kernel walks it and as tidied text, after resolving its folders and following a last-component link chain, even in a repository with no patterns. It also refuses writes to any hard-linked file, which may be a marker under another name.
+**Residual risk:** shell commands are not guarded, so a shell command can write a marker. A session without these settings has no guard at all.
 
 **Use case.** When a spec or plan deliberately edits a security-sensitive file (e.g., a key-rotation feature that touches `/e2ee/`), the brainstorming and writing-plans skills prompt the developer to authorize the bypass once for the branch.
 

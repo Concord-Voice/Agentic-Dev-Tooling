@@ -243,6 +243,12 @@ install_claude() {
             "\(.i).claude/hooks/\(.p | split("/") | map(select(. != ".")) | join("/"))")
       | project_relative
       end;
+    # One hook identity for spellings that run the same file: a leading "./" or an
+    # interpreter word ("bash x.sh") does not make a second hook.
+    def hookid: norm | if type != "string" then . else
+      sub("^[A-Za-z0-9_.-]+ +(?=(\\./)?\\.claude/hooks/)"; "") | sub("^\\./(?=\\.claude/hooks/)"; "") end;
+    # Matchers compare as sets of alternatives, so "Edit|Write" and "Write|Edit" are one matcher.
+    def matcherid: (.matcher // "") | if type == "string" then split("|") | sort | unique | join("|") else tostring end;
     def anchor($to): if type == "string"
       then sub("^(?<i>(?:[A-Za-z0-9_.-]+ +)?)\\.claude/hooks/"; "\(.i)\($to)") else . end;
     def user_literal_command:
@@ -262,9 +268,9 @@ install_claude() {
         else (if $userscope then project_relative else $normalized end) | anchor($to)
         end
       end;
-    # permissions and sandbox: objects merge key by key, arrays are unioned (every adopter entry
-    # kept, missing base entries appended), and any other adopter value wins -- so a deny rule
-    # is never dropped and an adopter sandbox.enabled is never changed.
+    # permissions: objects merge key by key, arrays are unioned (every adopter entry kept,
+    # missing base entries appended), and any other adopter value wins -- so a deny rule is
+    # never dropped. Every other top-level key the adopter has (sandbox included) is theirs.
     def union_merge($b; $a):
       if ($a | type) == "object" and ($b | type) == "object" then
         reduce ((($b | keys) + ($a | keys)) | unique)[] as $k ({};
@@ -273,7 +279,7 @@ install_claude() {
       elif ($a | type) == "array" and ($b | type) == "array" then $a + (($b - $a) | unique)
       else $a end;
     (.[0]) as $adopter | (.[1]) as $base |
-    (reduce ("permissions", "sandbox") as $k ($base * $adopter;
+    (reduce ("permissions") as $k ($base * $adopter;
       if ($base | has($k)) and ($adopter | has($k)) then .[$k] = union_merge($base[$k]; $adopter[$k]) else . end)) as $shallow |
     ( ($base.hooks // {}) as $bh | ($adopter.hooks // {}) as $ah |
       (($bh | keys) + ($ah | keys) | unique) as $events |
@@ -282,20 +288,20 @@ install_claude() {
         value: (
           (($ah[.]) // []) as $aarr |
           (($bh[.]) // []) as $barr |
-          ($aarr | [.[] | .hooks[]?.command | norm]) as $existing |
-          ($barr | map(select(((.hooks // []) | any(. as $h | ($existing | index($h.command | norm)) != null)) | not))) as $toadd |
+          ($aarr | [.[] | .hooks[]?.command | hookid]) as $existing |
+          ($barr | map(select(((.hooks // []) | any(. as $h | ($existing | index($h.command | hookid)) != null)) | not))) as $toadd |
           # An adopter entry that runs a base hook keeps its own matcher, widened by the
           # base matcher, so a release that adds a tool (Edit -> Edit|Write) reaches
           # existing installs without ever narrowing what the adopter chose.
           ($aarr | map(. as $ae |
-            ([$barr[] | select(((.hooks // []) | map(.command | norm)) as $bc
-                | (($ae.hooks // []) | any(.command | norm | IN($bc[]))))
+            ([$barr[] | select(((.hooks // []) | map(.command | hookid)) as $bc
+                | (($ae.hooks // []) | any(.command | hookid | IN($bc[]))))
               | .matcher // empty]) as $bm |
             # Only an entry that runs nothing but base hooks is widened, so an adopter hook
             # sharing the entry never starts firing on new tools; "*" already matches all.
-            ([$barr[] | .hooks[]?.command | norm]) as $allbase |
+            ([$barr[] | .hooks[]?.command | hookid]) as $allbase |
             if ($bm | length) > 0 and ($ae.matcher | type) == "string" and $ae.matcher != "" and $ae.matcher != "*"
-               and (($ae.hooks // []) | all(.command | norm | IN($allbase[])))
+               and (($ae.hooks // []) | all(.command | hookid | IN($allbase[])))
             then .matcher = (($ae.matcher | split("|")) as $own
                 | ($own + (($bm | map(split("|")) | add) - $own | unique)) | join("|"))
             else . end)) as $aarr2 |
@@ -308,7 +314,18 @@ install_claude() {
     [$base.hooks[]?[]?.hooks[]?.command | norm] as $managed |
     $merged | .hooks |= with_entries(.value |= map(
       .hooks |= map(if has("command") then .command |= render($to; $managed) else . end)
-    ))
+    )
+    # A hook already wired under the same matcher earlier in the event runs only once:
+    # the first entry wins, and an entry left with no hooks is dropped.
+    | .value |= (reduce .[] as $e ({seen: [], out: []};
+        if ($e | has("hooks") | not) then .out += [$e] else
+          ([$e.hooks[] | select(has("command")) | ($e | matcherid) + "\u0000" + (.command | hookid)]) as $ids |
+          .seen as $seen |
+          ($e.hooks | map(select((has("command") | not)
+             or ((($e | matcherid) + "\u0000" + (.command | hookid)) as $id | ($seen | index($id)) == null)))) as $kept |
+          .seen += $ids |
+          if ($kept | length) == 0 and ($e.hooks | length) > 0 then . else .out += [$e | .hooks = $kept] end
+        end) | .out))
   ' "$settings" "$base" > "$merged_settings"; then
     mv "$merged_settings" "$settings"
   else
@@ -492,7 +509,10 @@ imports_cmd() {
 }
 
 if [[ "$AGENTS_ONLY" == 1 ]]; then
-  case "$PLATFORM" in claude|codex|copilot|antigravity) ;; *) echo "--agents-only requires claude, codex, copilot or antigravity" >&2; exit 2 ;; esac
+  case "$PLATFORM" in
+    claude|codex|copilot|antigravity) ;;
+    *) echo "--agents-only requires claude, codex, copilot or antigravity" >&2; exit 2 ;;
+  esac
   if [[ "$USER_SCOPE" == 1 || "$WITH_FLEET" == 1 ]]; then
     echo "--agents-only installs project profiles; --user and --with-fleet are incompatible" >&2; exit 2
   fi

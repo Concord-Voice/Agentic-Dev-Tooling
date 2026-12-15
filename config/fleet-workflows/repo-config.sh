@@ -20,7 +20,10 @@ fleet_load_config() {
   [[ "$oid" =~ ^[0-9a-f]{40}$ || "$oid" =~ ^[0-9a-f]{64}$ ]] || return 1
   git --no-replace-objects cat-file -e "$oid^{commit}" || return 1
   parent=$(git --no-replace-objects ls-tree "$oid" -- .claude) || return 1
-  case "${parent%% *}" in ''|040000) ;; *) return 1 ;; esac
+  case "${parent%% *}" in
+    ''|040000) ;;
+    *) return 1 ;;
+  esac
   entry=$(git --no-replace-objects ls-tree "$oid" -- .claude/repo-config.json) || return 1
   case "${entry%% *}" in
     '') fleet_set_config "$oid" '{}' absent ;;
@@ -48,7 +51,10 @@ fleet_load_repo_config() {
   local repo="${1:-}" expected="${2:-}" result oid tree directory blob response config
   fleet_clear_config
   [[ "$repo" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$ ]] || return 1
-  case "${repo#*/}" in .|..) return 1 ;; *) ;; esac
+  case "${repo#*/}" in
+    .|..) return 1 ;;
+    *) ;;
+  esac
   # The dollar-prefixed variables belong to GraphQL.
   # shellcheck disable=SC2016
   result=$(gh api graphql -f query='query($owner:String!,$name:String!){repository(owner:$owner,name:$name){nameWithOwner defaultBranchRef{target{... on Commit{oid tree{oid}}}}}}' \

@@ -43,7 +43,7 @@ cat > "$TMP/.claude/repo-config.json" <<'JSON'
   "test_paths": { "source_ext":["go"], "skip_ext":["md"], "test_skip_re":"_test\\.go$", "remaps":[], "docs_reminder":"DOCS-REMINDER" }
 } }
 JSON
-out="$(run protect-sensitive.sh "$TMP/services/auth/login.go")"; [ "${out%%|*}" = "2" ] || fail "protect: should BLOCK /auth/ (got $out)"
+out="$(run protect-sensitive.sh "$TMP/services/auth/login.go")"; [ "${out%%"|"*}" = "2" ] || fail "protect: should BLOCK /auth/ (got $out)"
 echo "$out" | grep -q "BLOCKED" || fail "protect: missing BLOCKED message"
 [ "$(run protect-sensitive.sh "$TMP/src/util.go")" = "0|" ] || fail "protect: non-match should allow"
 
@@ -131,16 +131,16 @@ rm -rf "$TMP/migrations"
 mkdir -p "$TMP/migrations"
 : > "$TMP/migrations/000001_init.up.sql"
 out="$(run protect-applied-migrations.sh "$TMP/migrations/000001_init.up.sql")"
-[ "${out%%|*}" = "2" ] || fail "protect-applied-migrations: should BLOCK an existing migration file (got $out)"
+[ "${out%%"|"*}" = "2" ] || fail "protect-applied-migrations: should BLOCK an existing migration file (got $out)"
 echo "$out" | grep -q "BLOCKED" || fail "protect-applied-migrations: missing BLOCKED message"
 # A `..` or `.` segment inside the missing part of a path fails closed: a later mkdir
 # could make the path reach an existing migration.
 for seg in .. .; do
   out="$(run protect-applied-migrations.sh "$TMP/migrations/not-yet/$seg/000001_init.up.sql")"
-  [[ "${out%%|*}" = "2" ]] || fail "protect-applied-migrations: '$seg' in a missing suffix must fail closed (got $out)"
+  [[ "${out%%"|"*}" = "2" ]] || fail "protect-applied-migrations: '$seg' in a missing suffix must fail closed (got $out)"
   echo "$out" | grep -q "Failed to resolve" || fail "protect-applied-migrations: '$seg' refusal message missing (got $out)"
   out="$(run protect-applied-migrations.sh "$TMP/migrations/not-yet/$seg")"
-  [[ "${out%%|*}" = "2" ]] || fail "protect-applied-migrations: final '$seg' of a missing path must fail closed (got $out)"
+  [[ "${out%%"|"*}" = "2" ]] || fail "protect-applied-migrations: final '$seg' of a missing path must fail closed (got $out)"
 done
 # Spellings the editing tool resolves differently from the hook must not reach an
 # existing migration: ~, surrounding blanks, a path relative to the session cwd, a
@@ -196,7 +196,7 @@ rm -rf "$TMP/migrations"
 cat > "$TMP/.claude/repo-config.json" <<'JSON'
 { "hooks": { "protected_patterns": ["[unbalanced"] } }
 JSON
-out="$(run protect-sensitive.sh "$TMP/src/whatever.go")"; [ "${out%%|*}" = "2" ] || fail "protect: invalid regex must fail closed (got $out)"
+out="$(run protect-sensitive.sh "$TMP/src/whatever.go")"; [ "${out%%"|"*}" = "2" ] || fail "protect: invalid regex must fail closed (got $out)"
 echo "$out" | grep -q "invalid regex" || fail "protect: invalid-regex message missing"
 
 # ---- Marker-bypass engine (requires a git repo + branch; markers live under $HOME) ----
@@ -325,7 +325,7 @@ JSON
   [[ "$rc" == 0 ]] || exit 47
   # (j) Ordinary commands pass, with patterns configured and with none (the early exit). The
   #     hook does not parse Bash for marker writes: the shipped settings guard the marker
-  #     folder (Edit deny rule, sandbox denyWrite), and scripts/test-install.sh checks them.
+  #     folder (Edit deny rule), and scripts/test-install.sh checks it.
   for cfg in '{ "hooks": { "protected_patterns": ["/auth/"] } }' '{}'; do
     printf '%s' "$cfg" > .claude/repo-config.json
     for c in 'n=$(date +%s); echo > out-$n.log' 'echo x > out-$(date +%s).log' 'f=$(mktemp); echo x > "$f"' \

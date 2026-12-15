@@ -74,13 +74,13 @@
     ]
   },
   "enhanced-pr-review/check-review-dispositions.sh": {
-    "sha256": "6ed7a08819d667b31fe22de88bb11c33dce6e239583dec7a4d276ce41150ed36"
+    "sha256": "18cd4bdc4d86b3f1a8cf0acbab9641d4321b909a6e1ad6d1f59180f9adaa7cd9"
   },
   "enhanced-pr-review/references/maintainer-decisions.md": {
     "sha256": "72cb1238df8c238267713845aea358d6a2665e88962d4ed583d941f0a419b668"
   },
   "enhanced-pr-review/review-coverage.sh": {
-    "sha256": "dd0b2095316256b93dc6bf222dd5393414bcc3987ee026374dc0971ffd77f2ab",
+    "sha256": "03cd84b9d7265ab62849b5c3482281eb1156d4f31b90ccd318e0b1ed4b4f44ca",
     "edits": [
       [63, 67, "[[ -z \"${CV_COVERAGE_FIXTURE:-}\" && \"$PR\" != 0 ]] || unknown \"live PR coverage required\""],
       [70, 84, "  cfg_loader=\"$(cd \"$(dirname \"${BASH_SOURCE[0]}\")/../_shared\" && pwd -P)/repo-config.sh\" || unknown \"verified config loader unavailable\"\n  source \"$cfg_loader\" && fleet_load_repo_config \"$repo\" \"${3:-}\" || unknown \"cannot verify default-commit configuration\"\n  config=\"$RC_TRUSTED_CFG\""],
@@ -196,7 +196,7 @@
     "sha256": "6d185807acb9f33f09941816bcece550d2a63f493ef1fcc091fc823cb62a123a"
   },
   "dev-lifecycle/phase75-monitor.sh": {
-    "sha256": "b0dffec322ada46adb4057fa1c8a5c7b72ec9205509c09aa27d136cb6dffd619"
+    "sha256": "41cf9822c0a746def827b92c63a3e97b0f1bc9b321c981b96d7b5ef2ddc7dbe2"
   },
   "dev-lifecycle/references/bot-roster-notes.md": {
     "sha256": "37d0a827f23a738c12c8377ebd4c8cd0d5837c13c449165631fc58beea4e227e"
