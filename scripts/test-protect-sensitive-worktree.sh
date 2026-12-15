@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Worktree regression for protect-sensitive.sh. In a worktree session the hook input's
+# `.cwd` is the worktree while CLAUDE_PROJECT_DIR and the hook process directory are the
+# MAIN checkout. Relative Bash operands must resolve where the command runs, and the bypass
+# marker must be the one for the TARGET's own checkout and branch, never main's. A planted
+# nested repository must never become the checkout the hook reasons about.
+# Collects every failure; exits 1 at the end.
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+HOOK="$HERE/../plugins/guardrails/hooks/protect-sensitive.sh"
+T="$(cd "$(mktemp -d)" && pwd -P)"; trap 'rm -rf "$T"' EXIT
+export HOME="$T/home"; mkdir -p "$HOME/.claude"
+MAIN="$T/main"; WT="$MAIN/.claude/worktrees/wt"
+NFAIL=0; NPASS=0
+git_t() { git -c user.email=t@t -c user.name=t "$@"; }
+
+if ! ( mkdir -p "$MAIN" && cd "$MAIN" && git init -q -b main \
+  && mkdir -p .claude services/auth src \
+  && echo '{"hooks":{"protected_patterns":["/auth/"]}}' > .claude/repo-config.json \
+  && echo '.claude/worktrees/' > .gitignore \
+  && echo a > services/auth/login.go && echo a > services/auth/other.go && echo a > src/util.go \
+  && git add -A && git_t commit -q -m init \
+  && git worktree add -q -b feature/wt .claude/worktrees/wt ); then
+  echo "FAIL: fixture setup" >&2; exit 1
+fi
+L=services/auth/login.go; O=services/auth/other.go
+
+# marker <checkout> <entries...> -- writes the marker for that checkout's current branch.
+marker() {
+  local root="$1" p; shift
+  p=$(cd "$root" && CLAUDE_PROJECT_DIR="$root" bash "$HOOK" --marker-path "$root") || { echo "FAIL: no marker path for $root" >&2; exit 1; }
+  mkdir -p "$(dirname "$p")"; printf '%s\n' "$@" > "$p"
+}
+reset_markers() { rm -rf "$HOME/.claude/hook-bypass"; }
+
+# expect <want rc> <name> <cwd field or -> <edit|bash> <arg>. The hook runs from MAIN with
+# CLAUDE_PROJECT_DIR=MAIN, as a worktree session runs it.
+expect() {
+  local want="$1" name="$2" cwdf="$3" kind="$4" arg="$5" j rc err
+  if [[ "$kind" == edit ]]; then
+    j=$(jq -n --arg c "$cwdf" --arg a "$arg" '{tool_name:"Edit",tool_input:{file_path:$a}} + (if $c == "-" then {} else {cwd:$c} end)')
+  else
+    j=$(jq -n --arg c "$cwdf" --arg a "$arg" '{tool_name:"Bash",tool_input:{command:$a}} + (if $c == "-" then {} else {cwd:$c} end)')
+  fi
+  err=$(cd "$MAIN" && printf '%s' "$j" | CLAUDE_PROJECT_DIR="$MAIN" bash "$HOOK" 2>&1 >/dev/null); rc=$?
+  if [[ "$rc" == "$want" ]]; then NPASS=$((NPASS+1)); echo "ok   $name"
+  else NFAIL=$((NFAIL+1)); echo "FAIL $name (want $want, got $rc): $(printf '%s' "$err" | head -2 | tr '\n' ' ')"; fi
+}
+
+reset_markers; marker "$WT" "$L"
+expect 0 "A1 the worktree's marker allows its listed path (Edit)" "$WT" edit "$WT/$L"
+expect 0 "A2 the worktree's marker allows its listed path (absolute Bash write)" "$WT" bash "echo x > $WT/$L"
+expect 2 "A3 the worktree's marker still blocks an unlisted path" "$WT" edit "$WT/$O"
+expect 2 "A4 the worktree's marker does not authorize the main checkout" "$WT" edit "$MAIN/$L"
+
+reset_markers
+expect 2 "B1 no marker blocks a worktree Edit" "$WT" edit "$WT/$L"
+expect 2 "B2 no marker blocks a relative Bash write in the worktree" "$WT" bash "echo x > $L"
+mkdir -p "$WT/wtonly/auth" && echo a > "$WT/wtonly/auth/key.go"
+expect 2 "B3 relative rm -rf walks the worktree, not main" "$WT" bash "rm -rf wtonly"
+rm -rf "$WT/wtonly"
+
+reset_markers; marker "$MAIN" "$L"
+expect 2 "C1 main's marker never authorizes a worktree Edit" "$WT" edit "$WT/$L"
+expect 2 "C2 main's marker never authorizes a relative Bash write in the worktree" "$WT" bash "echo x > $L"
+expect 0 "D1 main's marker still allows its listed path in main" "$MAIN" edit "$MAIN/$L"
+expect 0 "D2 input without cwd keeps the main-checkout behaviour" - edit "$MAIN/$L"
+expect 2 "D3 main's marker still blocks an unlisted path in main" "$MAIN" edit "$MAIN/$O"
+
+# A planted repository inside the worktree, with a config that protects nothing and a
+# marker of its own, must not become the checkout: the worktree's rules still apply.
+reset_markers
+( cd "$WT/services" && git init -q -b main && mkdir -p .claude \
+  && echo '{"hooks":{"protected_patterns":[]}}' > .claude/repo-config.json ) || { echo "FAIL: nested fixture" >&2; exit 1; }
+marker "$WT/services" "auth/login.go"
+expect 2 "F1 a nested repo's marker does not authorize an Edit from inside it" "$WT/services" edit "$WT/$L"
+expect 2 "F2 a nested repo's marker does not authorize a relative Bash write from inside it" "$WT/services" bash "echo x > auth/login.go"
+expect 2 "F3 a nested repo's empty config does not lift protection" "$WT/services" bash "rm -rf auth"
+rm -rf "$WT/services/.git" "$WT/services/.claude"
+
+expect 2 "G1 a Bash call whose cwd cannot be entered is blocked" "$T/missing" bash "echo x > src/util.go"
+expect 0 "G2 an unprotected relative write in the worktree is allowed" "$WT" bash "echo x > src/util.go"
+
+echo "passed: $NPASS   failed: $NFAIL"
+[[ "$NFAIL" -eq 0 ]]

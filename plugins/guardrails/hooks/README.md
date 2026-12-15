@@ -47,6 +47,7 @@ Only `protect-sensitive.sh` has a bypass, and only the user can grant it: a mark
 - `<repo-key>` is the canonical path of the directory Claude Code was opened in (`CLAUDE_PROJECT_DIR`, else the checkout's top level) without its leading `/`, with each `_` written as `_u`, each space as `_w` and each `/` as `__`. Two paths never share a key. A path with any other character outside `[A-Za-z0-9._ /-]` gets no marker.
 - `<branch-key>` is the current branch encoded the same way: each `_` as `_u`, then each `/` as `__`. A branch with a character outside `[A-Za-z0-9._/-]` gets no marker.
 - `bash .claude/hooks/protect-sensitive.sh --marker-path [project-dir]` prints the path for the current branch.
+- In a worktree session the hook works from the call's `cwd`: relative paths resolve there, and the marker is the worktree's own (its top level and branch), never the main checkout's. Run `--marker-path <worktree top level>` from inside the worktree to print it. A repository planted inside a checkout is never used: its config and marker are ignored.
 
 The hook reads markers only from your home folder, never from the repository, so a pull request cannot supply one. It refuses a marker when the marker or any folder from `~/.claude` down to it is a symlink, is not owned by you, or is spelled differently on disk (another letter case, for example). Write the marker yourself, in your own terminal. The hook does not parse shell commands for marker writes; the settings `install.sh` merges guard the folder instead:
 
