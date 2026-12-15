@@ -59,5 +59,13 @@ out="$(run "$r")"; rc=$?
 out="$(run "$r" absent)"; rc=$?
 [[ $rc -ne 0 ]] && ! grep -q 'STATE=absent' <<<"$out" && ok "stale RC_TRUSTED_STATE is cleared before the read" || bad "stale state" "rc=$rc out=[$out]"
 
+# The loader's temp copy of the config is readable during the call and gone after it.
+# (Record the path in the call: BSD mktemp ignores TMPDIR, so a TMPDIR scan proves nothing.)
+r="$(mkrepo cleanup file)"
+out="$(cd "$r" && PATH="$WORK/bin:$PATH" bash -c \
+  'source "$0" || exit 1; [ -s "$RC_FILE" ] && printf "READABLE %s" "$RC_FILE"' "$WORK/loader.sh" 2>"$WORK/err")"; rc=$?
+tmpf="${out#READABLE }"
+[[ $rc -eq 0 && "$out" == READABLE\ /* && ! -e "$tmpf" ]] && ok "temp config readable in the call, removed on exit" || bad "temp cleanup" "rc=$rc out=[$out]"
+
 echo "─────────────"; echo "Passed: $PASS   Failed: $FAIL"
 [[ "$FAIL" -eq 0 ]]
