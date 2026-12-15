@@ -71,6 +71,8 @@ Run each required named skill through the [nested skill contract](../_shared/nes
 >   *) echo "FATAL: the default-branch .claude/repo-config.json is not a regular file" >&2; return 1 2>/dev/null || exit 1 ;;
 > esac
 > DEFAULT_BRANCH="${RC_REF#refs/remotes/origin/}"
+> RC_FILE="$(mktemp)"   # rc_get now reads the default branch's config
+> if [ -n "$RC_TRUSTED_CFG" ]; then printf '%s' "$RC_TRUSTED_CFG" > "$RC_FILE"; else rm -f "$RC_FILE"; fi   # absent config: rc_get's [ -f ] guard returns the defaults
 > SPEC_DIR="$(rc_get '.docs.spec_dir' 'docs/superpowers/specs/')"
 > PLAN_DIR="$(rc_get '.docs.plan_dir' 'docs/superpowers/plans/')"
 > ```

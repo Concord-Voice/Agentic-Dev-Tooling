@@ -91,7 +91,8 @@ for c in "git push --force origin main" "git push -f" "git reset --hard HEAD~1" 
          "xargs -I{} rm -rf {} < list" "if rm -rf build; then :; fi" "while rm -rf build; do :; done" \
          "eval rm -rf build" "echo rm -rf build | sh" "find . -ok rm -rf {} \\;" "parallel rm -rf ::: a b" \
          "timeout 5 bash -c 'rm -rf build'" "sudo -u root bash -c 'rm -rf build'" "bash -e -c 'rm -rf build'" \
-         "find . -exec sh -c 'rm -rf x' _ {} \\;" "git commit -m 'Document bash -c \\\"rm -rf build\\\"'"; do
+         "find . -exec sh -c 'rm -rf x' _ {} \\;" \
+         "git branch -D feature/x" "env CLAUDE_HOOK_ALLOW_BRANCH_DELETE=1 git branch -D feature/x" "env CLAUDE_HOOK_ALLOW_BRANCH_DELETE=1 git branch -D \\\"feature/x\\\"" "git commit -m 'Document bash -c \\\"rm -rf build\\\"'"; do
   [ "$(dc "$c")" = 2 ] || fail "destructive: should block: $c"
 done
 for c in "git push --force-with-lease origin b" "git push -u origin b" "git reset --soft HEAD~1" "rm file.txt" "git checkout -- src/a.ts" "npm run format" \
