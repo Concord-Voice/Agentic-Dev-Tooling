@@ -11,6 +11,14 @@
 #
 # Style mirrors scripts/check-env-file.test.sh.
 set -uo pipefail
+report_ok_exit() { local name="$1" got="$2"; printf '  ok   %-52s (exit %d)\n' "$name" "$got"; }
+report_fail_exit() { local name="$1" want="$2" got="$3"; printf '  FAIL %-52s (want %d, got %d)\n' "$name" "$want" "$got"; }
+readonly INDENT_OUTPUT='s/^/         | /'
+readonly BOT_VERDICT='verdict'
+readonly NEVER_MATCH='can never match'
+readonly CODERABBIT_LOGIN='coderabbitai[bot]'
+readonly ACCEPTED_MARKER='<!-- cv-disposition: accepted evidence: e5c34d0 -->'
+readonly RECON_CI_MACHINE='<!-- cv-review-reconciliation -->\n| CI Machine |'
 
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/check-review-dispositions.sh"
 TMP=$(mktemp -d)
@@ -42,11 +50,11 @@ run() {
     out=$(CV_REVIEW_FIXTURE="$TMP/f.json" CV_SKIP_EXISTENCE_CHECKS=1 "$SCRIPT" 999 2>&1)
     local got=$?
     if [[ "$got" -eq "$want" ]]; then
-        printf '  ok   %-52s (exit %d)\n' "$name" "$got"
+        report_ok_exit "$name" "$got"
         pass=$((pass + 1))
     else
-        printf '  FAIL %-52s (want %d, got %d)\n' "$name" "$want" "$got"
-        printf '%s\n' "$out" | sed 's/^/         | /'
+        report_fail_exit "$name" "$want" "$got"
+        printf '%s\n' "$out" | sed "$INDENT_OUTPUT"
         fail=$((fail + 1))
     fi
 }
@@ -82,7 +90,7 @@ run_out() {
         pass=$((pass + 1))
     else
         printf '  FAIL %-52s (missing: %s)\n' "$name" "$want"
-        printf '%s\n' "$out" | sed 's/^/         | /'
+        printf '%s\n' "$out" | sed "$INDENT_OUTPUT"
         fail=$((fail + 1))
     fi
 }
@@ -116,19 +124,19 @@ if test_base_roster_lookup; then pass=$((pass + 3)); else fail=$((fail + 1)); fi
 
 # --- Assertion 1: thread coverage -------------------------------------------
 run "clean: bot-resolved thread WITH human disposition" 0 \
-    "$(doc "$(thread true 'coderabbitai[bot]' "$BOT,$(human 'Fixed.\n<!-- cv-disposition: accepted evidence: e5c34d0 -->')")" "$BOT_TOP,$RECON")"
+    "$(doc "$(thread true "$CODERABBIT_LOGIN" "$BOT,$(human 'Fixed.\n<!-- cv-disposition: accepted evidence: e5c34d0 -->')")" "$BOT_TOP,$RECON")"
 
 # The measured hole: a bot closed the thread and nobody decided anything.
 run "BLOCK: bot-resolved thread with NO human reply" 1 \
-    "$(doc "$(thread true 'coderabbitai[bot]' "$BOT")" "$BOT_TOP,$RECON")"
+    "$(doc "$(thread true "$CODERABBIT_LOGIN" "$BOT")" "$BOT_TOP,$RECON")"
 
 # The over-strict predecessor rule would have blocked the case above this one;
 # this asserts a human reply WITHOUT a marker is still not a decision on record.
 run "BLOCK: human reply but no disposition marker" 1 \
-    "$(doc "$(thread true 'coderabbitai[bot]' "$BOT,$(human 'yeah good point')")" "$BOT_TOP,$RECON")"
+    "$(doc "$(thread true "$CODERABBIT_LOGIN" "$BOT,$(human 'yeah good point')")" "$BOT_TOP,$RECON")"
 
 run "BLOCK: bot-authored marker does not count as human" 1 \
-    "$(doc "$(thread true 'coderabbitai[bot]' "$BOT,$(botsay coderabbitai '<!-- cv-disposition: accepted evidence: deadbee -->')")" "$BOT_TOP,$RECON")"
+    "$(doc "$(thread true "$CODERABBIT_LOGIN" "$BOT,$(botsay coderabbitai '<!-- cv-disposition: accepted evidence: deadbee -->')")" "$BOT_TOP,$RECON")"
 
 run "BLOCK: unknown disposition verb" 1 \
     "$(doc "$(thread true "$XBOT" "$BOT,$(human '<!-- cv-disposition: maybe evidence: e5c34d0 -->')")" "$BOT_TOP,$RECON")"
@@ -164,7 +172,7 @@ run "ok: rejected carries free-text evidence" 0 \
     "$(doc "$(thread true "$XBOT" "$BOT,$(human 'FP.\n<!-- cv-disposition: rejected evidence: .claude/rules/backend.md -->')")" "$BOT_TOP,$RECON")"
 
 run "ok: later disposition supersedes an earlier one" 0 \
-    "$(doc "$(thread true "$XBOT" "$BOT,$(human '<!-- cv-disposition: maybe evidence: x -->'),$(human '<!-- cv-disposition: accepted evidence: e5c34d0 -->')")" "$BOT_TOP,$RECON")"
+    "$(doc "$(thread true "$XBOT" "$BOT,$(human '<!-- cv-disposition: maybe evidence: x -->'),$(human "$ACCEPTED_MARKER")")" "$BOT_TOP,$RECON")"
 
 # Human-authored + human-resolved threads are self-evidently decided.
 run "ok: human thread resolved by human needs no marker" 0 \
@@ -189,7 +197,7 @@ run "BLOCK: unresolved human thread still needs a decision" 1 \
 # The gate still exits 1, so an exit-code-only test cannot see this. Assert the
 # rendered location instead.
 run_out "regression: MISSING row reports path, not a shifted column" "a/b.go:12" \
-    "$(doc "$(thread true 'coderabbitai[bot]' "$BOT")" "$BOT_TOP,$RECON")"
+    "$(doc "$(thread true "$CODERABBIT_LOGIN" "$BOT")" "$BOT_TOP,$RECON")"
 
 # `undecided` is a recorded open question: it BLOCKS, but must be distinguishable
 # in the output from a thread nobody looked at. Both facts are load-bearing —
@@ -251,13 +259,13 @@ printf '%s' "$LONG_FIXTURE" > "$TMP/f.json"
 LONG_OUT=$(CV_REVIEW_FIXTURE="$TMP/f.json" CV_SKIP_EXISTENCE_CHECKS=1 PATH="$TMP:$PATH" "$SCRIPT" 999 2>&1)
 LONG_GOT=$?
 if [[ "$LONG_GOT" -eq 0 ]]; then
-    printf '  ok   %-52s (exit %d)\n' \
+    report_ok_exit \
         "regression: early grep match does not false-block" "$LONG_GOT"
     pass=$((pass + 1))
 else
     printf '  FAIL %-52s (want 0, got %d)\n' \
         "regression: early grep match does not false-block" "$LONG_GOT"
-    printf '%s\n' "$LONG_OUT" | sed 's/^/         | /'
+    printf '%s\n' "$LONG_OUT" | sed "$INDENT_OUTPUT"
     fail=$((fail + 1))
 fi
 
@@ -300,7 +308,7 @@ run "BLOCK: superseded is no longer a valid verb" 1 \
 # --- Assertion 3 redesign: display names, aliases, author fence, exemption ---
 # The regression the 6-char stem caused: prose "SonarCloud" / "Gitar" must PASS.
 run "prose display names satisfy coverage (was: false BLOCKING)" 0 \
-    "$(doc "" "$(botsay sonarqubecloud 'QG passed'),$(botsay gitar-bot 'verdict'),$(human '<!-- cv-review-reconciliation -->\n| SonarCloud | Gitar |')")"
+    "$(doc "" "$(botsay sonarqubecloud 'QG passed'),$(botsay gitar-bot "$BOT_VERDICT"),$(human '<!-- cv-review-reconciliation -->\n| SonarCloud | Gitar |')")"
 
 # The false PASS: a bare github.com URL must NOT satisfy github-actions coverage.
 run "github.com URL alone does NOT satisfy Release Classifier (was: false pass)" 1 \
@@ -359,17 +367,17 @@ run "BLOCK: a rostered machine USER account still owes a coverage row" 1 \
     "$(doc "" "$(machineuser 'SECURITY: hardcoded key'),$(human '<!-- cv-review-reconciliation -->\n| CodeRabbit |')")"
 
 run "ok: naming the rostered machine account satisfies coverage" 0 \
-    "$(doc "" "$(machineuser 'SECURITY: hardcoded key'),$(human '<!-- cv-review-reconciliation -->\n| CI Machine |')")"
+    "$(doc "" "$(machineuser 'SECURITY: hardcoded key'),$(human "$RECON_CI_MACHINE")")"
 
 # A resolved thread opened by the rostered machine account stays in scope.
 run "BLOCK: resolved machine-account thread with no disposition" 1 \
-    "$(doc "$(thread true dev "$(machineuser 'nil deref')")" "$(human '<!-- cv-review-reconciliation -->\n| CI Machine |')")"
+    "$(doc "$(thread true dev "$(machineuser 'nil deref')")" "$(human "$RECON_CI_MACHINE")")"
 
 run "ok: resolved machine-account thread with a disposition" 0 \
-    "$(doc "$(thread true dev "$(machineuser 'nil deref'),$(human '<!-- cv-disposition: accepted evidence: e5c34d0 -->')")" "$(human '<!-- cv-review-reconciliation -->\n| CI Machine |')")"
+    "$(doc "$(thread true dev "$(machineuser 'nil deref'),$(human "$ACCEPTED_MARKER")")" "$(human "$RECON_CI_MACHINE")")"
 
 run "BLOCK: the machine account cannot record its own disposition" 1 \
-    "$(doc "$(thread true dev "$(machineuser 'nil deref'),$(machineuser '<!-- cv-disposition: accepted evidence: e5c34d0 -->')")" "$(human '<!-- cv-review-reconciliation -->\n| CI Machine |')")"
+    "$(doc "$(thread true dev "$(machineuser 'nil deref'),$(machineuser "$ACCEPTED_MARKER")")" "$(human "$RECON_CI_MACHINE")")"
 
 # Two markers in ONE body: `first` used to drop the second persona silently.
 run "BLOCK: two markers in one comment require BOTH personas" 1 \
@@ -382,19 +390,19 @@ run "ok: naming both personas of a two-marker comment passes" 0 \
 # reconciliation post must not count, or it could sign off on its own review.
 machinemember() { printf '{"author":{"__typename":"User","login":"ci-machine"},"authorAssociation":"MEMBER","body":"%s"}' "$1"; }
 run "BLOCK: a rostered member account cannot post the reconciliation" 1 \
-    "$(doc "" "$(machinemember 'SECURITY: hardcoded key'),$(machinemember '<!-- cv-review-reconciliation -->\n| CI Machine |')")"
+    "$(doc "" "$(machinemember 'SECURITY: hardcoded key'),$(machinemember "$RECON_CI_MACHINE")")"
 
 run "ok: a human reconciliation still counts beside a machine one" 0 \
-    "$(doc "" "$(machinemember '<!-- cv-review-reconciliation -->\n| CI Machine |'),$(human '<!-- cv-review-reconciliation -->\n| CI Machine |')")"
+    "$(doc "" "$(machinemember "$RECON_CI_MACHINE"),$(human "$RECON_CI_MACHINE")")"
 
 # --- Roster validation: an alias is a key, so it is validated before trust ---
 badroster() { # badroster <name> <expected-exit> <roster-json>
     local name="$1" want="$2" roster="$3"
     printf '%s' "$roster" > "$TMP/bad.json"
-    printf '%s' "$(doc "" "$(botsay gitar-bot 'verdict'),$(human '<!-- cv-review-reconciliation -->\nNothing to see here.')")" > "$TMP/f.json"
+    printf '%s' "$(doc "" "$(botsay gitar-bot "$BOT_VERDICT"),$(human '<!-- cv-review-reconciliation -->\nNothing to see here.')")" > "$TMP/f.json"
     local out; out=$(CV_REVIEW_FIXTURE="$TMP/f.json" CV_REPO_CONFIG="$TMP/bad.json" CV_SKIP_EXISTENCE_CHECKS=1 "$SCRIPT" 999 2>&1); local got=$?
-    if [[ "$got" -eq "$want" ]]; then printf '  ok   %-52s (exit %d)\n' "$name" "$got"; pass=$((pass+1))
-    else printf '  FAIL %-52s (want %d, got %d)\n' "$name" "$want" "$got"; printf '%s\n' "$out" | sed 's/^/         | /'; fail=$((fail+1)); fi
+    if [[ "$got" -eq "$want" ]]; then report_ok_exit "$name" "$got"; pass=$((pass+1))
+    else report_fail_exit "$name" "$want" "$got"; printf '%s\n' "$out" | sed "$INDENT_OUTPUT"; fail=$((fail+1)); fi
 }
 
 badroster "STOP: single-space name is a universal alias" 2 \
@@ -409,19 +417,19 @@ badroster "STOP: single-char match donates its alias to the fleet" 2 \
 badroster "STOP: a 3-char match is too broad for a substring test" 2 \
     '{"bots":[{"match":"bot","name":"Gitar","login":"x"}]}'
 
-ambig_json=$(doc "" "$(botsay gitar-bot 'verdict'),$(botsay security-bot 'SECURITY: hardcoded key'),$(human '<!-- cv-review-reconciliation -->\n| Gitar |')")
+ambig_json=$(doc "" "$(botsay gitar-bot "$BOT_VERDICT"),$(botsay security-bot 'SECURITY: hardcoded key'),$(human '<!-- cv-review-reconciliation -->\n| Gitar |')")
 printf '%s' '{"bots":[{"match":"-bot","name":"Gitar","login":"x"}]}' > "$TMP/ambig.json"
 printf '%s' "$ambig_json" > "$TMP/ambig-f.json"
 CV_REVIEW_FIXTURE="$TMP/ambig-f.json" CV_REPO_CONFIG="$TMP/ambig.json" CV_SKIP_EXISTENCE_CHECKS=1 "$SCRIPT" 999 >/dev/null 2>&1; got=$?
-if [[ "$got" -eq 2 ]]; then printf '  ok   %-52s (exit %d)\n' "STOP: a match that hits two logins on the PR" "$got"; pass=$((pass+1))
+if [[ "$got" -eq 2 ]]; then report_ok_exit "STOP: a match that hits two logins on the PR" "$got"; pass=$((pass+1))
 else printf '  FAIL %-52s (want 2, got %d)\n' "STOP: a match that hits two logins on the PR" "$got"; fail=$((fail+1)); fi
 # One reviewer posting as two of its own listed logins is not a clash.
-own_json=$(doc "" "$(botsay copilot-pull-request-reviewer 'verdict'),$(botsay Copilot 'note'),$(human '<!-- cv-review-reconciliation -->\n| Copilot |')")
+own_json=$(doc "" "$(botsay copilot-pull-request-reviewer "$BOT_VERDICT"),$(botsay Copilot 'note'),$(human '<!-- cv-review-reconciliation -->\n| Copilot |')")
 printf '%s' '{"bots":[{"match":"copilot","name":"Copilot","login":["copilot-pull-request-reviewer[bot]","Copilot"]}]}' > "$TMP/own.json"
 printf '%s' "$own_json" > "$TMP/own-f.json"
 err=$(CV_REVIEW_FIXTURE="$TMP/own-f.json" CV_REPO_CONFIG="$TMP/own.json" CV_SKIP_EXISTENCE_CHECKS=1 "$SCRIPT" 999 2>&1 >/dev/null); rc=$?
 if [[ "$rc" -eq 0 && "$err" != *"more than one account"* ]]; then printf '  ok   %-52s\n' "no STOP: a match hitting only the entry's own logins"; pass=$((pass+1))
-else printf '  FAIL %-52s (exit %d)\n' "no STOP: a match hitting only the entry's own logins" "$rc"; printf '%s\n' "$err" | sed 's/^/         | /'; fail=$((fail+1)); fi
+else printf '  FAIL %-52s (exit %d)\n' "no STOP: a match hitting only the entry's own logins" "$rc"; printf '%s\n' "$err" | sed "$INDENT_OUTPUT"; fail=$((fail+1)); fi
 
 badroster "STOP: malformed roster is loud, not silent login-only" 2 \
     '{"bots":[{"match":'
@@ -442,12 +450,12 @@ badroster "ok: a well-formed roster is accepted" 1 \
 badroster_msg() { # badroster_msg <name> <expected-exit> <expected-substring> <roster-json>
     local name="$1" want="$2" msg="$3"
     printf '%s' "$4" > "$TMP/bad.json"
-    printf '%s' "$(doc "" "$(botsay gitar-bot 'verdict'),$(human '<!-- cv-review-reconciliation -->\nNothing to see here.')")" > "$TMP/f.json"
+    printf '%s' "$(doc "" "$(botsay gitar-bot "$BOT_VERDICT"),$(human '<!-- cv-review-reconciliation -->\nNothing to see here.')")" > "$TMP/f.json"
     local out; out=$(CV_REVIEW_FIXTURE="$TMP/f.json" CV_REPO_CONFIG="$TMP/bad.json" CV_SKIP_EXISTENCE_CHECKS=1 "$SCRIPT" 999 2>&1); local got=$?
     if [[ "$got" -eq "$want" ]] && printf '%s' "$out" | grep -F "$msg" >/dev/null; then
-        printf '  ok   %-52s (exit %d)\n' "$name" "$got"; pass=$((pass+1))
+        report_ok_exit "$name" "$got"; pass=$((pass+1))
     else
-        printf '  FAIL %-52s (want %d + msg %s)\n' "$name" "$want" "$msg"; printf '%s\n' "$out" | sed 's/^/         | /'; fail=$((fail+1))
+        printf '  FAIL %-52s (want %d + msg %s)\n' "$name" "$want" "$msg"; printf '%s\n' "$out" | sed "$INDENT_OUTPUT"; fail=$((fail+1))
     fi
 }
 
@@ -467,9 +475,9 @@ badroster_msg "STOP: a nested login array is refused" 2 \
 badroster_msg "STOP: a non-array .bots is refused, not read as empty" 2 \
     'not an array' '{"bots":{"match":"gitar","name":"Gitar","login":"gitar-bot[bot]"}}'
 badroster_msg "STOP: a match with a space can never match a login" 2 \
-    'can never match' '{"bots":[{"match":"CI Reviewer","name":"CI Reviewer"}]}'
+    "$NEVER_MATCH" '{"bots":[{"match":"CI Reviewer","name":"CI Reviewer"}]}'
 badroster_msg "STOP: a match with an underscore can never match a login" 2 \
-    'can never match' '{"bots":[{"match":"ci_reviewer","name":"CI Reviewer"}]}'
+    "$NEVER_MATCH" '{"bots":[{"match":"ci_reviewer","name":"CI Reviewer"}]}'
 badroster_msg "STOP: a non-string name is refused" 2 \
     'must be a string' '{"bots":[{"match":"gitar","name":7,"login":"gitar-bot[bot]"}]}'
 
@@ -494,17 +502,17 @@ badroster_msg "STOP: an empty login array is refused, not silently unrostered" 2
     '{"bots":[{"name":"Copilot Code Review","login":[]}]}'
 
 badroster_msg "STOP: a blank-string login array is refused" 2 \
-    'can never match' \
+    "$NEVER_MATCH" \
     '{"bots":[{"name":"Copilot Code Review","login":[""]}]}'
 
 badroster_msg "STOP: a whitespace-only login is refused" 2 \
-    'can never match' \
+    "$NEVER_MATCH" \
     '{"bots":[{"name":"Copilot Code Review","login":["  "]}]}'
 
 # The scalar form was ALREADY a false PASS on main — a pre-existing hole this arm
 # closes, not a regression introduced by the array normalisation.
 badroster_msg "STOP: a scalar empty-string login is refused" 2 \
-    'can never match' \
+    "$NEVER_MATCH" \
     '{"bots":[{"name":"Copilot Code Review","login":""}]}'
 
 # REVERSED IN ROUND 6, and left here as the reversal rather than deleted. This
@@ -515,14 +523,14 @@ badroster_msg "STOP: a scalar empty-string login is refused" 2 \
 # cover, and the entry keeps passing on the member that happens to be spelled
 # right. Every declared alias must be usable.
 badroster_msg "STOP: a blank sibling DOES spoil the entry (reversed in round 6)" 2 \
-    'can never match' \
+    "$NEVER_MATCH" \
     '{"bots":[{"match":"gitar","name":"Gitar","login":["","gitar-bot[bot]"]}]}'
 
 # The finding's own fixture: valid review-surface login, malformed inline one.
 # Measured before the fix: exit 0, with a User-typed `Copilot` comment matching
 # neither stored value and leaving scope entirely.
 badroster_msg "STOP: a mixed array drops the surface its sibling covers" 2 \
-    'can never match' \
+    "$NEVER_MATCH" \
     '{"bots":[{"name":"Copilot Code Review","login":["copilot-pull-request-reviewer[bot]","Copilot "]}]}'
 
 # THE FLOOR for the reversal: a correctly-spelled multi-login entry -- the real
@@ -538,15 +546,15 @@ badroster "ok: a correctly spelled multi-login entry is still accepted" 1 \
 # commit of the raw check landing). Measured before fixing: exit 0 on all three
 # shapes below with a User-typed machine reviewer.
 badroster_msg "STOP: a bare bot suffix normalises to nothing and is refused" 2 \
-    'can never match' \
+    "$NEVER_MATCH" \
     '{"bots":[{"name":"Copilot Code Review","login":["[bot]"]}]}'
 
 badroster_msg "STOP: a scalar bare bot suffix is refused too" 2 \
-    'can never match' \
+    "$NEVER_MATCH" \
     '{"bots":[{"name":"Copilot Code Review","login":"[bot]"}]}'
 
 badroster_msg "STOP: whitespace plus a bot suffix still normalises to nothing" 2 \
-    'can never match' \
+    "$NEVER_MATCH" \
     '{"bots":[{"name":"Copilot Code Review","login":["  [bot]"]}]}'
 
 # THE FLOOR for that arm. Every real roster login ends in `[bot]`, so an arm that
@@ -563,19 +571,19 @@ badroster "ok: a real bot login survives the suffix normalisation" 1 \
 # retired approximation in favour of the matching rule itself: after
 # normalisation an alias must still be a possible GitHub login.
 badroster_msg "STOP: a trailing-space alias can never match, and is refused" 2 \
-    'can never match' \
+    "$NEVER_MATCH" \
     '{"bots":[{"name":"Copilot Code Review","login":["Copilot "]}]}'
 
 badroster_msg "STOP: a leading-space alias is refused" 2 \
-    'can never match' \
+    "$NEVER_MATCH" \
     '{"bots":[{"name":"Copilot Code Review","login":[" Copilot"]}]}'
 
 badroster_msg "STOP: a scalar padded alias is refused too" 2 \
-    'can never match' \
+    "$NEVER_MATCH" \
     '{"bots":[{"name":"Copilot Code Review","login":"Copilot "}]}'
 
 badroster_msg "STOP: an interior space can never match either" 2 \
-    'can never match' \
+    "$NEVER_MATCH" \
     '{"bots":[{"name":"Copilot Code Review","login":["Co pilot"]}]}'
 
 # FLOOR for the derived rule: it must still admit every shape the SHIPPED roster
@@ -593,7 +601,7 @@ badroster "ok: hyphens and digits in a real login are admitted" 1 \
 # and the fixture reached exit 0 before the anchor change. Same class as the
 # whitespace round: a character the reads PRESERVE and no login contains.
 badroster_msg "STOP: a trailing newline alias can never match" 2 \
-    'can never match' \
+    "$NEVER_MATCH" \
     '{"bots":[{"name":"Copilot Code Review","login":["Copilot\n"]}]}'
 
 # NOT a discriminating case for the anchor, and labelled so nobody reads it as
@@ -602,7 +610,7 @@ badroster_msg "STOP: a trailing newline alias can never match" 2 \
 # kept because refusing it is real behaviour worth pinning -- the case above is
 # the one that goes red. Measured: mutant kills 1 of these 2.
 badroster_msg "STOP: an embedded newline alias is refused (both anchors)" 2 \
-    'can never match' \
+    "$NEVER_MATCH" \
     '{"bots":[{"name":"Copilot Code Review","login":["Copilot\nevil"]}]}'
 
 # THE DECLINED BOUNDARY, pinned on purpose. Round 5 also asked for GitHub's
@@ -666,8 +674,8 @@ noroster() { # noroster <name> <expected-exit> <fixture>
     local name="$1" want="$2" fixture="$3"
     printf '%s' "$fixture" > "$TMP/f.json"
     local out; out=$(CV_REVIEW_FIXTURE="$TMP/f.json" CV_SKIP_EXISTENCE_CHECKS=1 CV_REPO_CONFIG="$TMP/absent.json" "$SCRIPT" 999 2>&1); local got=$?
-    if [[ "$got" -eq "$want" ]]; then printf '  ok   %-52s (exit %d)\n' "$name" "$got"; pass=$((pass+1))
-    else printf '  FAIL %-52s (want %d, got %d)\n' "$name" "$want" "$got"; printf '%s\n' "$out" | sed 's/^/         | /'; fail=$((fail+1)); fi
+    if [[ "$got" -eq "$want" ]]; then report_ok_exit "$name" "$got"; pass=$((pass+1))
+    else report_fail_exit "$name" "$want" "$got"; printf '%s\n' "$out" | sed "$INDENT_OUTPUT"; fail=$((fail+1)); fi
 }
 
 noroster "no roster: display name alone does NOT satisfy coverage" 1 \
@@ -693,7 +701,7 @@ if [[ "$got" -eq 2 ]]; then
     pass=$((pass + 1))
 else
     printf '  FAIL %-52s (want 2, got %d)\n' "FAIL-CLOSED: gh failure on live path is exit 2" "$got"
-    printf '%s\n' "$out" | sed 's/^/         | /'
+    printf '%s\n' "$out" | sed "$INDENT_OUTPUT"
     fail=$((fail + 1))
 fi
 
@@ -738,8 +746,8 @@ run_shim() { # run_shim <name> <expected-exit> <fixture> <pr-view-behavior> [out
     gh_shim "$behavior"
     printf '%s' "$json" > "$TMP/f.json"
     local out; out=$(CV_COMPANION_OPEN_OK="${OPEN_OK:-0}" CV_REVIEW_FIXTURE="$TMP/f.json" PATH="$TMP:$PATH" "$SCRIPT" 999 2>&1); local got=$?
-    if [[ "$got" -eq "$want" && "$out" == *"$expect"* ]]; then printf '  ok   %-52s (exit %d)\n' "$name" "$got"; pass=$((pass+1))
-    else printf '  FAIL %-52s (want %d, got %d)\n' "$name" "$want" "$got"; printf '%s\n' "$out" | sed 's/^/         | /'; fail=$((fail+1)); fi
+    if [[ "$got" -eq "$want" && "$out" == *"$expect"* ]]; then report_ok_exit "$name" "$got"; pass=$((pass+1))
+    else report_fail_exit "$name" "$want" "$got"; printf '%s\n' "$out" | sed "$INDENT_OUTPUT"; fail=$((fail+1)); fi
 }
 
 COMPANION_DOC="$(doc "$(thread true "$XBOT" "$BOT,$(human '<!-- cv-disposition: companion evidence: #1234 -->')")" "$BOT_TOP,$RECON")"
@@ -905,8 +913,8 @@ run_pages() { # run_pages <name> <expected-exit> <threads-array> <comments-array
     else rm -f "$TMP/pages/threadcomments.json"; fi
     paginate_shim
     local out; out=$(CV_TEST_PAGES="$TMP/pages" PATH="$TMP:$PATH" "$SCRIPT" 999 2>&1); local got=$?
-    if [[ "$got" -eq "$want" ]]; then printf '  ok   %-52s (exit %d)\n' "$name" "$got"; pass=$((pass+1))
-    else printf '  FAIL %-52s (want %d, got %d)\n' "$name" "$want" "$got"; printf '%s\n' "$out" | sed 's/^/         | /'; fail=$((fail+1)); fi
+    if [[ "$got" -eq "$want" ]]; then report_ok_exit "$name" "$got"; pass=$((pass+1))
+    else report_fail_exit "$name" "$want" "$got"; printf '%s\n' "$out" | sed "$INDENT_OUTPUT"; fail=$((fail+1)); fi
 }
 
 # Exercise REST permission lookup from the same live-path API shim as pagination.
@@ -926,8 +934,8 @@ mixed_pages="[$(cpage false "$BOT_TOP,$RECON,$(member '<!-- cv-review-reconcilia
 run_pages "a missing member does not invalidate the owner's reconciliation" 0 "[$(tpage false "")]" "$mixed_pages" "[$(rpage false "")]"
 unset TEST_MEMBER_PERMISSION
 
-CLEAN_T="$(thread2 T1 true 'coderabbitai[bot]' "$BOT,$(human '<!-- cv-disposition: accepted evidence: e5c34d0 -->')")"
-NAKED_T="$(thread2 T2 true 'coderabbitai[bot]' "$BOT")"
+CLEAN_T="$(thread2 T1 true "$CODERABBIT_LOGIN" "$BOT,$(human "$ACCEPTED_MARKER")")"
+NAKED_T="$(thread2 T2 true "$CODERABBIT_LOGIN" "$BOT")"
 
 # THE case this whole change exists for: page 1 is clean, the violation is on
 # page 2. A merge that drops page 2 reports the PR clean and exits 0.
@@ -965,7 +973,7 @@ run_pages "pagination: a disposition on thread-comment page 2 is found" 0 \
     "[$(tpage false "$NESTED_T")]" \
     "[$(cpage false "$BOT_TOP,$RECON")]" \
     "[$(rpage false "")]" \
-    "[{\"data\":{\"node\":{\"comments\":{\"pageInfo\":{\"hasNextPage\":true},\"nodes\":[$BOT]}}}},{\"data\":{\"node\":{\"comments\":{\"pageInfo\":{\"hasNextPage\":false},\"nodes\":[$(human '<!-- cv-disposition: accepted evidence: e5c34d0 -->')]}}}}]"
+    "[{\"data\":{\"node\":{\"comments\":{\"pageInfo\":{\"hasNextPage\":true},\"nodes\":[$BOT]}}}},{\"data\":{\"node\":{\"comments\":{\"pageInfo\":{\"hasNextPage\":false},\"nodes\":[$(human "$ACCEPTED_MARKER")]}}}}]"
 
 # Page size: Linux caps one argv string at 128 KiB, so pages handed to jq as
 # --argjson made a large PR exit 2 (UNKNOWN) instead of being read. One ~200 KB
@@ -975,7 +983,7 @@ run_pages "pagination: pages over 128 KiB are still read" 0 \
     "[$(tpage false "$NESTED_T")]" \
     "[$(cpage false "$BOT_TOP,$RECON3")]" \
     "[$(rpage false "$(botsay 'copilot-pull-request-reviewer' "$BIG_BODY")")]" \
-    "[{\"data\":{\"node\":{\"comments\":{\"pageInfo\":{\"hasNextPage\":false},\"nodes\":[$(botsay 'coderabbitai[bot]' "$BIG_BODY"),$(human '<!-- cv-disposition: accepted evidence: e5c34d0 -->')]}}}}]"
+    "[{\"data\":{\"node\":{\"comments\":{\"pageInfo\":{\"hasNextPage\":false},\"nodes\":[$(botsay "$CODERABBIT_LOGIN" "$BIG_BODY"),$(human "$ACCEPTED_MARKER")]}}}}]"
 
 # Found in review: each of these exited 0 over a surface that was never read.
 run_pages "FAIL-CLOSED: an empty nested comment fetch is a STOP" 2 \
@@ -1007,7 +1015,7 @@ run_pages_out() { # run_pages_out <name> <expected-substring> <threads> <comment
         printf '  ok   %-52s\n' "$name"; pass=$((pass+1))
     else
         printf '  FAIL %-52s (missing: %s)\n' "$name" "$want"
-        printf '%s\n' "$out" | sed 's/^/         | /'; fail=$((fail+1))
+        printf '%s\n' "$out" | sed "$INDENT_OUTPUT"; fail=$((fail+1))
     fi
 }
 ERR_PAGES="[$(tpage true "$CLEAN_T"),{\"data\":{\"repository\":{\"pullRequest\":null}},\"errors\":[{\"message\":\"rate limited\"}]}]"
@@ -1104,16 +1112,16 @@ run_roster() { # run_roster <name> <roster-file> <expected-exit> <fixture-json>
     # than letting it hide inside a generic exit-code mismatch.
     if printf '%s' "$out" | grep "could not enumerate reviewers" >/dev/null; then
         printf '  FAIL %-52s (reviewer enumeration ABORTED)\n' "$name"
-        printf '%s\n' "$out" | sed 's/^/         | /'
+        printf '%s\n' "$out" | sed "$INDENT_OUTPUT"
         fail=$((fail + 1))
         return
     fi
     if [[ "$got" -eq "$want" ]]; then
-        printf '  ok   %-52s (exit %d)\n' "$name" "$got"
+        report_ok_exit "$name" "$got"
         pass=$((pass + 1))
     else
-        printf '  FAIL %-52s (want %d, got %d)\n' "$name" "$want" "$got"
-        printf '%s\n' "$out" | sed 's/^/         | /'
+        report_fail_exit "$name" "$want" "$got"
+        printf '%s\n' "$out" | sed "$INDENT_OUTPUT"
         fail=$((fail + 1))
     fi
 }

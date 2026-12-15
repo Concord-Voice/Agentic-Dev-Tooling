@@ -8,7 +8,7 @@ SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/upstream-import.sh"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 failures=0
-check() { if eval "$2"; then :; else echo "FAIL: $1"; failures=$((failures + 1)); fi; }
+check() { local name="$1" cond="$2"; if eval "$cond"; then :; else echo "FAIL: $name"; failures=$((failures + 1)); fi; }
 
 # Upstream: svc/a.txt (4 lines), ci/x.yml. Downstream: same svc/a.txt with a
 # private edit on line 1, plus files it owns.

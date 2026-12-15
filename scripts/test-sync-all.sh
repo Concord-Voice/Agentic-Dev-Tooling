@@ -22,18 +22,18 @@ SHARED_MASTER="$TMP/org/master" "$SCRIPT" >/dev/null
 
 # Both consumers got the shared skill + agent as REAL copies.
 for c in c1 c2; do
-  [ -d "$TMP/org/$c/.claude/skills/ci-status" ] && [ ! -L "$TMP/org/$c/.claude/skills/ci-status" ] || fail "$c: skill not synced as real dir"
-  [ "$(cat "$TMP/org/$c/.claude/skills/ci-status/SKILL.md")" = "M" ] || fail "$c: skill content wrong"
-  [ -f "$TMP/org/$c/.claude/agents/code-reviewer.md" ] || fail "$c: agent not synced"
+  [[ -d "$TMP/org/$c/.claude/skills/ci-status" ]] && [[ ! -L "$TMP/org/$c/.claude/skills/ci-status" ]] || fail "$c: skill not synced as real dir"
+  [[ "$(cat "$TMP/org/$c/.claude/skills/ci-status/SKILL.md")" = "M" ]] || fail "$c: skill content wrong"
+  [[ -f "$TMP/org/$c/.claude/agents/code-reviewer.md" ]] || fail "$c: agent not synced"
 done
 # Non-consumer (no .claude/) skipped entirely.
-[ ! -d "$TMP/org/plain/.claude" ] || fail "non-consumer 'plain' should be skipped"
+[[ ! -d "$TMP/org/plain/.claude" ]] || fail "non-consumer 'plain' should be skipped"
 # Master excluded even though it is a git repo with a .claude/ dir.
-[ ! -d "$TMP/org/master/.claude/skills" ] || fail "Master should be excluded from consumers"
+[[ ! -d "$TMP/org/master/.claude/skills" ]] || fail "Master should be excluded from consumers"
 
 # Explicit-args form syncs just the named repo.
 rm -rf "$TMP/org/c1/.claude/skills"
 SHARED_MASTER="$TMP/org/master" "$SCRIPT" "$TMP/org/c1" >/dev/null
-[ -d "$TMP/org/c1/.claude/skills/ci-status" ] || fail "explicit-arg form did not sync c1"
+[[ -d "$TMP/org/c1/.claude/skills/ci-status" ]] || fail "explicit-arg form did not sync c1"
 
 echo "ALL PASS"

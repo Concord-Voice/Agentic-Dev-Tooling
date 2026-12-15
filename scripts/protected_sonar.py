@@ -33,6 +33,7 @@ API = f"https://api.github.com/repos/{REPO}"
 REMOTE = f"https://github.com/{REPO}.git"
 ROOT = Path(__file__).resolve().parents[1]
 CALLER_PATH = ".github/workflows/sonarcloud.yml"
+SONAR_PROPERTIES = "sonar-project.properties"
 ARTIFACT, REPORT = "sync-coverage", "sync-coverage.xml"
 JS_ARTIFACT, JS_REPORT = "js-coverage", "js-coverage.lcov"
 # The only lcov records the JS report may hold; anything else is refused.
@@ -111,17 +112,7 @@ class GitHub:
             with OPEN(Request(url, headers=headers), timeout=20) as response:
                 body = response.read(limit + 1)
         except HTTPError as exc:
-            # Artifact ZIPs redirect to signed storage; follow once, without our token.
-            location = exc.headers.get("Location", "") if exc.code in (302, 303, 307) else ""
-            host = urlparse(location).hostname or ""
-            if not binary or urlparse(location).scheme != "https" or not (
-                    host.endswith(".actions.githubusercontent.com") or host.endswith(".blob.core.windows.net")):
-                raise Reject(f"GitHub API HTTP {exc.code}") from None
-            try:
-                with OPEN(Request(location, headers={"User-Agent": "protected-sonar"}), timeout=30) as response:
-                    body = response.read(limit + 1)
-            except OSError:
-                raise Reject("artifact download failed") from None
+            body = follow_artifact_redirect(exc, limit, binary)
         except OSError:
             raise Reject("GitHub API unavailable") from None
         if len(body) > limit:
@@ -132,6 +123,20 @@ class GitHub:
             return json.loads(body)
         except (ValueError, RecursionError):
             raise Reject("API JSON invalid") from None
+
+
+def follow_artifact_redirect(exc, limit, binary):
+    """Artifact ZIPs redirect to signed storage; follow once, without our token."""
+    location = exc.headers.get("Location", "") if exc.code in (302, 303, 307) else ""
+    host = urlparse(location).hostname or ""
+    if not binary or urlparse(location).scheme != "https" or not (
+            host.endswith(".actions.githubusercontent.com") or host.endswith(".blob.core.windows.net")):
+        raise Reject(f"GitHub API HTTP {exc.code}") from None
+    try:
+        with OPEN(Request(location, headers={"User-Agent": "protected-sonar"}), timeout=30) as response:
+            return response.read(limit + 1)
+    except OSError:
+        raise Reject("artifact download failed") from None
 
 
 def check_caller(candidate, run, pr):
@@ -329,7 +334,7 @@ def checkout(repo, candidate, remote):
     # core.symlinks=false writes a PR symlink as a small text file holding its
     # target, so the scanner cannot be pointed at a file outside the tree.
     git(repo, "-c", "core.symlinks=false", "checkout-index", "-a", "-f")
-    files.discard("sonar-project.properties")
+    files.discard(SONAR_PROPERTIES)
     return files
 
 
@@ -352,7 +357,7 @@ def property_value(value):
 
 
 def properties(repo, pr, candidate, report, js_report=None):
-    text = (ROOT / "sonar-project.properties").read_text(encoding="utf-8")
+    text = (ROOT / SONAR_PROPERTIES).read_text(encoding="utf-8")
     extra = (f"sonar.pullrequest.key={candidate['pr_number']}",
              f"sonar.pullrequest.branch={property_value(pr['head'].get('ref'))}",
              "sonar.pullrequest.base=main",
@@ -360,7 +365,7 @@ def properties(repo, pr, candidate, report, js_report=None):
              f"sonar.python.coverage.reportPaths={property_value(str(report))}")
     if js_report:
         extra += (f"sonar.javascript.lcov.reportPaths={property_value(str(js_report))}",)
-    (repo / "sonar-project.properties").write_text(text.rstrip() + "\n" + "\n".join(extra) + "\n",
+    (repo / SONAR_PROPERTIES).write_text(text.rstrip() + "\n" + "\n".join(extra) + "\n",
                                                    encoding="utf-8")
 
 

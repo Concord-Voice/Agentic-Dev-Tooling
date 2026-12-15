@@ -7,7 +7,7 @@ set -euo pipefail
 ROOT="${1:-$(git rev-parse --show-toplevel)}"
 BASE="$(cd "$(dirname "$0")/.." && pwd)"
 patterns=$(cat "$BASE/config/denylist.public.txt")
-if [ -n "${PUBLISH_GUARD_DENYLIST:-}" ] && [ -f "$PUBLISH_GUARD_DENYLIST" ]; then
+if [[ -n "${PUBLISH_GUARD_DENYLIST:-}" ]] && [[ -f "$PUBLISH_GUARD_DENYLIST" ]]; then
   patterns=$(printf '%s\n%s' "$patterns" "$(cat "$PUBLISH_GUARD_DENYLIST")")
 fi
 rc=0
@@ -38,13 +38,13 @@ for lit in "${SANCTIONED_LITERALS[@]}"; do redact+="s|${lit}||g;"; done
 # escaped, so they match as fixed strings, never as regexes. An entry that is short, or
 # that could erase a denied pattern everywhere (it sits inside the pattern, or the
 # pattern matches all of it), is refused with exit 2 rather than silently blinding the guard.
-if [ -n "${PUBLISH_GUARD_ALLOWLIST:-}" ] && [ -f "$PUBLISH_GUARD_ALLOWLIST" ]; then
+if [[ -n "${PUBLISH_GUARD_ALLOWLIST:-}" ]] && [[ -f "$PUBLISH_GUARD_ALLOWLIST" ]]; then
   while IFS= read -r lit; do
     lit=${lit%$'\r'}
-    [ -z "$lit" ] && continue
-    if [ "${#lit}" -lt 12 ]; then echo "publish-guard: allowlist entry too short (min 12 chars)" >&2; exit 2; fi
+    [[ -z "$lit" ]] && continue
+    if [[ "${#lit}" -lt 12 ]]; then echo "publish-guard: allowlist entry too short (min 12 chars)" >&2; exit 2; fi
     while IFS= read -r p; do
-      [ -z "$p" ] && continue
+      [[ -z "$p" ]] && continue
       if printf '%s' "$p" | grep -qiF -- "$lit" || printf '%s' "$lit" | grep -qix -- "$p"; then
         echo "publish-guard: allowlist entry too broad (it could erase a denied pattern)" >&2; exit 2
       fi
@@ -59,7 +59,7 @@ fi
 names=$(cd "$ROOT" && find . \( -name .git -o -name .superpowers \) -prune -o -print)
 
 while IFS= read -r p; do
-  [ -z "$p" ] && continue
+  [[ -z "$p" ]] && continue
 
   # (1) CONTENT scan.
   # -I skips binary files. KNOWN LIMITATION, deliberate: a denied string embedded in a
@@ -68,7 +68,7 @@ while IFS= read -r p; do
   # human nothing. Keep binaries out of the published tree, or scan them with a separate
   # tool before publishing.
   matches=$(grep -rniI --exclude-dir=.git --exclude-dir=.superpowers --exclude="denylist.public.txt" -- "$p" "$ROOT" || true)
-  if [ -n "$matches" ]; then
+  if [[ -n "$matches" ]]; then
     matches=$(printf '%s\n' "$matches" | sed "$redact" | grep -i -- "$p" || true)
   fi
 
@@ -79,14 +79,14 @@ while IFS= read -r p; do
   # copy (same sanctioned-literal suppression as content), then report the real paths.
   nhits=''
   nlines=$(printf '%s\n' "$names" | sed "$redact" | grep -in -- "$p" | cut -d: -f1 || true)
-  if [ -n "$nlines" ]; then
+  if [[ -n "$nlines" ]]; then
     nhits=$(printf '%s\n' "$names" | awk -v L="$nlines" \
       'BEGIN { n = split(L, a, "\n"); for (i = 1; i <= n; i++) want[a[i]] = 1 } NR in want')
   fi
 
-  if [ -n "$matches" ] || [ -n "$nhits" ]; then
-    { [ -n "$matches" ] && printf '%s\n' "$matches" | cut -d: -f1; true; } > "$TMPHITS"
-    { [ -n "$nhits" ] && printf '%s\n' "$nhits"; true; } >> "$TMPHITS"
+  if [[ -n "$matches" ]] || [[ -n "$nhits" ]]; then
+    { [[ -n "$matches" ]] && printf '%s\n' "$matches" | cut -d: -f1; true; } > "$TMPHITS"
+    { [[ -n "$nhits" ]] && printf '%s\n' "$nhits"; true; } >> "$TMPHITS"
     echo "DENY[$p]:"; sort -u "$TMPHITS"; rc=1
   fi
 done <<< "$patterns"

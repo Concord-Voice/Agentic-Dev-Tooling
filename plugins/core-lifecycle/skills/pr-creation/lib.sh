@@ -27,6 +27,10 @@ if ! declare -F rc_get >/dev/null 2>&1; then
   unset _rc_helper
 fi
 
+# GraphQL reports failures in an `errors` array beside `data`, with HTTP 200.
+has_graphql_errors() { local response="$1"; printf '%s' "$response" | jq -e '.errors' >/dev/null 2>&1; }
+graphql_errors() { local response="$1"; printf '%s' "$response" | jq -c '.errors'; }
+
 # Default the board env vars from config when the caller hasn't exported them.
 # When config is ALSO absent/empty, rc_get returns "" so these stay empty — and
 # the `:?` guards in the mutating helpers below then fire (fail-loud), while the
@@ -314,8 +318,8 @@ move_to_status() {
         echo "  ERROR: move_to_status: gh api failed: $response" >&2
         return 1
     }
-    if printf '%s' "$response" | jq -e '.errors' >/dev/null 2>&1; then
-        echo "  ERROR: move_to_status: GraphQL errors in response: $(printf '%s' "$response" | jq -c '.errors')" >&2
+    if has_graphql_errors "$response"; then
+        echo "  ERROR: move_to_status: GraphQL errors in response: $(graphql_errors "$response")" >&2
         return 1
     fi
 }
@@ -399,8 +403,8 @@ find_project_item_id() {
     }
 
     # Check for GraphQL errors envelope before jq-parsing the data path
-    if printf '%s' "$response" | jq -e '.errors' >/dev/null 2>&1; then
-        echo "  WARN: find_project_item_id: GraphQL errors for #$issue_number: $(printf '%s' "$response" | jq -c '.errors')" >&2
+    if has_graphql_errors "$response"; then
+        echo "  WARN: find_project_item_id: GraphQL errors for #$issue_number: $(graphql_errors "$response")" >&2
         return 1
     fi
 
@@ -647,8 +651,8 @@ ensure_pr_on_project() {
         return 1
     }
 
-    if printf '%s' "$response" | jq -e '.errors' >/dev/null 2>&1; then
-        echo "  WARN: ensure_pr_on_project: GraphQL errors for PR #${pr_number}: $(printf '%s' "$response" | jq -c '.errors')" >&2
+    if has_graphql_errors "$response"; then
+        echo "  WARN: ensure_pr_on_project: GraphQL errors for PR #${pr_number}: $(graphql_errors "$response")" >&2
         return 1
     fi
 
@@ -725,8 +729,8 @@ get_issue_priority_option_id() {
         return 1
     }
 
-    if printf '%s' "$response" | jq -e '.errors' >/dev/null 2>&1; then
-        echo "  WARN: get_issue_priority_option_id: GraphQL errors for #${issue_number}: $(printf '%s' "$response" | jq -c '.errors')" >&2
+    if has_graphql_errors "$response"; then
+        echo "  WARN: get_issue_priority_option_id: GraphQL errors for #${issue_number}: $(graphql_errors "$response")" >&2
         return 1
     fi
 
@@ -785,8 +789,8 @@ set_priority() {
         echo "  ERROR: set_priority: gh api failed: $response" >&2
         return 1
     }
-    if printf '%s' "$response" | jq -e '.errors' >/dev/null 2>&1; then
-        echo "  ERROR: set_priority: GraphQL errors in response: $(printf '%s' "$response" | jq -c '.errors')" >&2
+    if has_graphql_errors "$response"; then
+        echo "  ERROR: set_priority: GraphQL errors in response: $(graphql_errors "$response")" >&2
         return 1
     fi
 }

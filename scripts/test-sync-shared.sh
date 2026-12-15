@@ -29,16 +29,16 @@ printf '{"shared_skills":["missing-public-mirror"],"shared_agents":[]}\n' > "$TM
 SHARED_MASTER="$TMP/master" "$SCRIPT" "$TMP/consumer" >/dev/null || fail "Internal manifest did not take precedence"
 
 # Shared skill: now a REAL dir (not a symlink) with the Master's content.
-[ -d "$TMP/consumer/.claude/skills/ci-status" ] && [ ! -L "$TMP/consumer/.claude/skills/ci-status" ] || fail "ci-status should be a real dir"
-[ "$(cat "$TMP/consumer/.claude/skills/ci-status/SKILL.md")" = "SHARED-ci" ] || fail "ci-status content not synced from Master"
+[[ -d "$TMP/consumer/.claude/skills/ci-status" ]] && [[ ! -L "$TMP/consumer/.claude/skills/ci-status" ]] || fail "ci-status should be a real dir"
+[[ "$(cat "$TMP/consumer/.claude/skills/ci-status/SKILL.md")" = "SHARED-ci" ]] || fail "ci-status content not synced from Master"
 # Shared agent: real file with Master content.
-[ -f "$TMP/consumer/.claude/agents/code-reviewer.md" ] && [ ! -L "$TMP/consumer/.claude/agents/code-reviewer.md" ] || fail "code-reviewer should be a real file"
-[ "$(cat "$TMP/consumer/.claude/agents/code-reviewer.md")" = "SHARED-cr" ] || fail "code-reviewer content not synced"
+[[ -f "$TMP/consumer/.claude/agents/code-reviewer.md" ]] && [[ ! -L "$TMP/consumer/.claude/agents/code-reviewer.md" ]] || fail "code-reviewer should be a real file"
+[[ "$(cat "$TMP/consumer/.claude/agents/code-reviewer.md")" = "SHARED-cr" ]] || fail "code-reviewer content not synced"
 # Local overlay (NOT in manifest): untouched.
-[ "$(cat "$TMP/consumer/.claude/skills/dev-lifecycle/SKILL.md")" = "LOCAL-dl" ] || fail "local overlay dev-lifecycle was clobbered"
+[[ "$(cat "$TMP/consumer/.claude/skills/dev-lifecycle/SKILL.md")" = "LOCAL-dl" ]] || fail "local overlay dev-lifecycle was clobbered"
 
 # Master must not be mutated (no write-through a former symlink).
-[ "$(cat "$TMP/master/skills/ci-status/SKILL.md")" = "SHARED-ci" ] || fail "Master ci-status was mutated"
+[[ "$(cat "$TMP/master/skills/ci-status/SKILL.md")" = "SHARED-ci" ]] || fail "Master ci-status was mutated"
 
 # Local edits must not be mistaken for stale managed copies.
 echo "DRIFTED" > "$TMP/consumer/.claude/skills/ci-status/SKILL.md"
@@ -48,7 +48,7 @@ if SHARED_MASTER="$TMP/master" "$SCRIPT" "$TMP/consumer" >/dev/null 2>&1; then f
 echo "SHARED-ci" > "$TMP/consumer/.claude/skills/ci-status/SKILL.md"
 echo "SHARED-ci-v2" > "$TMP/master/skills/ci-status/SKILL.md"
 SHARED_MASTER="$TMP/master" "$SCRIPT" "$TMP/consumer" >/dev/null
-[ "$(cat "$TMP/consumer/.claude/skills/ci-status/SKILL.md")" = "SHARED-ci-v2" ] || fail "managed copy did not advance"
+[[ "$(cat "$TMP/consumer/.claude/skills/ci-status/SKILL.md")" = "SHARED-ci-v2" ]] || fail "managed copy did not advance"
 
 # Whole-dir category links can expose additional local skills, so do not remove them.
 rm -rf "$TMP/consumer/.claude/skills"
@@ -118,9 +118,9 @@ echo "PATH-cr" > "$pm/plugins/core-lifecycle/agents/code-reviewer.md"
 printf '{"shared_skills":["plugins/core-lifecycle/skills/ci-status"],"shared_agents":["plugins/core-lifecycle/agents/code-reviewer"]}\n' > "$pm/shared-manifest.json"
 pc="$TMP/pathconsumer"; mkdir -p "$pc"; git -C "$pc" init -q
 SHARED_MASTER="$pm" "$SCRIPT" "$pc" >/dev/null
-[ "$(cat "$pc/.claude/skills/ci-status/SKILL.md")" = "PATH-ci" ] || fail "path-form skill entry did not sync flat to .claude/skills/<basename>"
-[ "$(cat "$pc/.claude/agents/code-reviewer.md")" = "PATH-cr" ] || fail "path-form agent entry did not sync flat to .claude/agents/<basename>.md"
-[ ! -e "$pc/.claude/skills/plugins" ] || fail "path-form entry recreated its Master directory tree inside the consumer"
+[[ "$(cat "$pc/.claude/skills/ci-status/SKILL.md")" = "PATH-ci" ]] || fail "path-form skill entry did not sync flat to .claude/skills/<basename>"
+[[ "$(cat "$pc/.claude/agents/code-reviewer.md")" = "PATH-cr" ]] || fail "path-form agent entry did not sync flat to .claude/agents/<basename>.md"
+[[ ! -e "$pc/.claude/skills/plugins" ]] || fail "path-form entry recreated its Master directory tree inside the consumer"
 
 # Path-form entry absent from the Master → still fails loudly (canonical-manifest rule).
 pmiss="$TMP/pathmiss"; mkdir -p "$pmiss/plugins/core-lifecycle/skills/ci-status"
@@ -138,9 +138,9 @@ if SHARED_MASTER="$ptrav" "$SCRIPT" "$pc" >/dev/null 2>&1; then fail "path-trave
 # actually lives at plugins/*/skills/<name>, so every real invocation died in pre-flight.
 real="$TMP/realconsumer"; mkdir -p "$real"; git -C "$real" init -q
 if "$SCRIPT" "$real" >"$TMP/real-output" 2>&1; then
-  [ -f "$real/.claude/skills/ci-status/SKILL.md" ] || fail "real manifest did not deliver skills/ci-status"
-  [ -f "$real/.claude/skills/ste-writing/SKILL.md" ] || fail "real manifest did not deliver skills/ste-writing (cross-plugin entry)"
-  [ -f "$real/.claude/agents/code-reviewer.md" ] || fail "real manifest did not deliver agents/code-reviewer.md"
+  [[ -f "$real/.claude/skills/ci-status/SKILL.md" ]] || fail "real manifest did not deliver skills/ci-status"
+  [[ -f "$real/.claude/skills/ste-writing/SKILL.md" ]] || fail "real manifest did not deliver skills/ste-writing (cross-plugin entry)"
+  [[ -f "$real/.claude/agents/code-reviewer.md" ]] || fail "real manifest did not deliver agents/code-reviewer.md"
 else
   # An Internal mirror being reconciled must refuse the whole copy, not ship stale overrides.
   [[ -f "$HERE/../.github/skill-overrides.lock.json" ]] || fail "the repo's own shared-manifest.json failed to sync"

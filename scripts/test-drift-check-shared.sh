@@ -21,11 +21,11 @@ rc() { SHARED_MASTER="$TMP/master" "$SCRIPT" "$TMP/repo" >/dev/null 2>&1; echo $
 mkdir -p "$TMP/repo/.claude/skills/ci-status" "$TMP/repo/.claude/agents"
 echo "M" > "$TMP/repo/.claude/skills/ci-status/SKILL.md"
 echo "A" > "$TMP/repo/.claude/agents/code-reviewer.md"
-[ "$(rc)" = "0" ] || fail "in-sync should exit 0"
+[[ "$(rc)" = "0" ]] || fail "in-sync should exit 0"
 
 # (b) Content drift → exit 1.
 echo "DRIFTED" > "$TMP/repo/.claude/skills/ci-status/SKILL.md"
-[ "$(rc)" = "1" ] || fail "content drift should exit 1"
+[[ "$(rc)" = "1" ]] || fail "content drift should exit 1"
 echo "M" > "$TMP/repo/.claude/skills/ci-status/SKILL.md"
 
 # (c) Symlinked shared item → flagged as symlink drift, exit 1.
@@ -33,12 +33,12 @@ rm -f "$TMP/repo/.claude/agents/code-reviewer.md"
 ln -s "../../../master/agents/code-reviewer.md" "$TMP/repo/.claude/agents/code-reviewer.md"
 out="$(SHARED_MASTER="$TMP/master" "$SCRIPT" "$TMP/repo" 2>&1 || true)"
 echo "$out" | grep -qi "symlink" || fail "symlinked shared item must be flagged as symlink drift"
-[ "$(rc)" = "1" ] || fail "symlinked shared item should exit 1"
+[[ "$(rc)" = "1" ]] || fail "symlinked shared item should exit 1"
 rm -f "$TMP/repo/.claude/agents/code-reviewer.md"; echo "A" > "$TMP/repo/.claude/agents/code-reviewer.md"
 
 # (d) Missing shared item → exit 1.
 rm -rf "$TMP/repo/.claude/skills/ci-status"
-[ "$(rc)" = "1" ] || fail "missing shared item should exit 1"
+[[ "$(rc)" = "1" ]] || fail "missing shared item should exit 1"
 mkdir -p "$TMP/repo/.claude/skills/ci-status"; echo "M" > "$TMP/repo/.claude/skills/ci-status/SKILL.md"
 
 # (e) Whole-dir category symlink → flagged as drift (not a false OK from diffing Master vs itself).
@@ -46,7 +46,7 @@ rm -rf "$TMP/repo/.claude/skills"
 ln -s "../../master/skills" "$TMP/repo/.claude/skills"
 out="$(SHARED_MASTER="$TMP/master" "$SCRIPT" "$TMP/repo" 2>&1 || true)"
 echo "$out" | grep -qi "category dir is a symlink" || fail "whole-dir symlinked category must be flagged as drift"
-[ "$(rc)" = "1" ] || fail "whole-dir symlinked category should exit 1"
+[[ "$(rc)" = "1" ]] || fail "whole-dir symlinked category should exit 1"
 rm -f "$TMP/repo/.claude/skills"; mkdir -p "$TMP/repo/.claude/skills/ci-status"; echo "M" > "$TMP/repo/.claude/skills/ci-status/SKILL.md"
 
 # (e2) Root and config/ manifests both present → root wins, as in sync-shared-safe.py.

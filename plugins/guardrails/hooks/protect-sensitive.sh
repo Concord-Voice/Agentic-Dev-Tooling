@@ -75,6 +75,9 @@
 # with only that change reverted is what this file has repeatedly punished.
 set -o pipefail
 
+# Two values as two lines: the accumulator idiom used for scan text, cwd and alias sets.
+join_lines() { local first="$1" second="$2"; printf '%s\n%s' "$first" "$second"; }
+
 # bypass_marker_path <canonical project root> — prints this branch's marker path:
 #   $HOME/.claude/hook-bypass/<repo-key>/<branch-key>.txt
 # <repo-key> is the root without its leading "/", with "_" written as "_u", a space as "_w"
@@ -939,7 +942,7 @@ if [[ -z "$FILE_PATH" ]] && [[ -n "$COMMAND" ]]; then
                       }
                     }
                   }'; } 2>/dev/null || true)
-  SCAN=$(printf '%s\n%s' "$COMMAND" "$SUBSTS" \
+  SCAN=$(join_lines "$COMMAND" "$SUBSTS" \
     | sed -E "s/(^|[[:space:];&|])[[:space:]]*((bash|sh|zsh|dash)[[:space:]]+-[a-zA-Z]*c|eval)[[:space:]]+'([^']*)'/\1\4/g" \
     | sed -E 's/(^|[[:space:];&|])[[:space:]]*((bash|sh|zsh|dash)[[:space:]]+-[a-zA-Z]*c|eval)[[:space:]]+"([^"]*)"/\1\4/g' \
     | sed 's/>|/>/g' \
@@ -1128,7 +1131,7 @@ if [[ -z "$FILE_PATH" ]] && [[ -n "$COMMAND" ]]; then
     # runs even if `cd b` did not. The directory held before that cd is added back
     # as an alternative at the first unconditional segment after it.
     if [[ "$cond" = 0 ]] && [[ -n "$CWD_PENDING" ]]; then
-      CWD_ALT=$(printf '%s\n%s' "$CWD_ALT" "$CWD_PENDING"); CWD_PENDING=""
+      CWD_ALT=$(join_lines "$CWD_ALT" "$CWD_PENDING"); CWD_PENDING=""
     fi
     # `for NAME in WORDS` BINDS a variable the same way an assignment does, and the
     # binding was invisible: `for f in <protected>; do touch "$f"; done` resolved
@@ -1149,7 +1152,7 @@ if [[ -z "$FILE_PATH" ]] && [[ -n "$COMMAND" ]]; then
       | sed -E 's/^[[:space:]]*for[[:space:]]+//' \
       | awk '{ n = $1; for (i = 3; i <= NF; i++) { if ($i == "do") continue; print n "=" $i } }' || true)
     if [[ -n "$forvars" ]]; then
-      VARS_ALT=$(printf '%s\n%s' "$VARS_ALT" "$forvars")
+      VARS_ALT=$(join_lines "$VARS_ALT" "$forvars")
     fi
     newvars=$(printf '%s' "$raw" \
       | sed -E 's/^[[:space:]]*((then|else|elif|do)[[:space:]]+)*(export|declare|local|readonly|typeset)?[[:space:]]*(-[^[:space:]]+[[:space:]]+)*//' \
@@ -1177,9 +1180,9 @@ if [[ -z "$FILE_PATH" ]] && [[ -n "$COMMAND" ]]; then
       # chain is still uncertain for the rest of the COMMAND, because a `;` can
       # follow the chain and let a later write run with the earlier value.
       if [[ "$cond" != 0 ]] || [[ "$BRANCH" -gt 0 ]]; then
-        VARS_ALT=$(printf '%s\n%s' "$VARS_ALT" "$newvars")
+        VARS_ALT=$(join_lines "$VARS_ALT" "$newvars")
       else
-        VARS=$(printf '%s\n%s' "$VARS" "$newvars")
+        VARS=$(join_lines "$VARS" "$newvars")
       fi
     fi
 
@@ -1861,7 +1864,7 @@ if [[ -z "$FILE_PATH" ]] && [[ -n "$COMMAND" ]]; then
     # `ln -s TARGET LINK` makes LINK dereference to TARGET, so a later write through
     # LINK reaches the protected file. Recorded as the walk passes it.
     if printf '%s' "$seg" | grep -qE '^[[:space:]]*ln\b[^;&|]*(-[a-zA-Z]*s|--symbolic)'; then
-      ALIASES=$(printf '%s\n%s' "$ALIASES" \
+      ALIASES=$(join_lines "$ALIASES" \
         "$(printf '%s' "$seg" | grep -oE '^[[:space:]]*ln\b[^;&|]*' | tr ' ' '\n' \
            | grep -vE '^-|^ln$|^$' | awk 'NR==1{t=$0} NR==2{
                 l = $0
@@ -1878,7 +1881,7 @@ if [[ -z "$FILE_PATH" ]] && [[ -n "$COMMAND" ]]; then
     fi
 
     if printf '%s' "$raw" | grep -qE '\b(python3?|node|ruby|perl)\b'; then
-      INTERP_BASES=$(printf '%s\n%s' "$INTERP_BASES" "$CWD")
+      INTERP_BASES=$(join_lines "$INTERP_BASES" "$CWD")
     fi
 
     if printf '%s' "$seg" | grep -qE '^[[:space:]]*cd[[:space:]]+'; then

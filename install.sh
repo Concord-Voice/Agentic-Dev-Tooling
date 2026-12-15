@@ -4,7 +4,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PLATFORM="${1:-}"; shift || true
 PROJECT=""; USER_SCOPE=0; WITH_FLEET=0; FORCE=0; AGENTS_ONLY=0
-while [ $# -gt 0 ]; do case "$1" in
+while [[ $# -gt 0 ]]; do case "$1" in
   --project) PROJECT="$2"; shift 2;; --user) USER_SCOPE=1; shift;;
   --agents-only) AGENTS_ONLY=1; shift;;
   --with-fleet) WITH_FLEET=1; shift;; --force) FORCE=1; shift;;
@@ -15,12 +15,12 @@ while [ $# -gt 0 ]; do case "$1" in
 # antigravity) have no user-scope target of their own -- --user there would silently
 # install into $HOME with no platform actually reading it from there. Fail fast rather
 # than let that surprise an adopter.
-if [ "$USER_SCOPE" = 1 ] && [ "$PLATFORM" != claude ]; then
+if [[ "$USER_SCOPE" = 1 ]] && [[ "$PLATFORM" != claude ]]; then
   echo "--user is only supported for the claude subcommand" >&2
   exit 2
 fi
 
-need() { command -v "$1" >/dev/null || { echo "missing prerequisite: $1" >&2; exit 1; }; }
+need() { local cmd="$1"; command -v "$cmd" >/dev/null || { echo "missing prerequisite: $cmd" >&2; exit 1; }; }
 
 init_protected() {
   PROTECT_ROOT="$1"
@@ -94,28 +94,28 @@ copy() { # copy $1 -> $2 unless exists and differs without --force
   check_parents "$dst"
   if [[ -L "$dst" ]]; then echo "skip (local symlink): $dst"; return 0; fi
   if protected "$dst"; then echo "skip (protected): $dst"; return 0; fi
-  if [ -e "$dst" ]; then
+  if [[ -e "$dst" ]]; then
     if diff -rq "$src" "$dst" >/dev/null 2>&1; then lock_record "$dst"; return 0; fi
-    if [ "$FORCE" = 0 ] && ! lock_untouched "$dst"; then echo "skip (local changes, use --force): $dst"; return 0; fi
+    if [[ "$FORCE" = 0 ]] && ! lock_untouched "$dst"; then echo "skip (local changes, use --force): $dst"; return 0; fi
     rm -rf "$dst"
   fi
   mkdir -p "$(dirname "$dst")"; cp -R "$src" "$dst"; lock_record "$dst"
 }
 LOCK=""
 # Symlinks count by target, so an adopter's added link reads as a local change.
-tree_hash() { (cd "$1" 2>/dev/null && find . \( -type f -o -type l \) | LC_ALL=C sort | while IFS= read -r f; do printf '%s ' "$f"; if [ -L "$f" ]; then echo "-> $(readlink "$f")"; else cksum < "$f"; fi; done) || cksum < "$1"; }
+tree_hash() { local dir="$1"; (cd "$dir" 2>/dev/null && find . \( -type f -o -type l \) | LC_ALL=C sort | while IFS= read -r f; do printf '%s ' "$f"; if [[ -L "$f" ]]; then echo "-> $(readlink "$f")"; else cksum < "$f"; fi; done) || cksum < "$dir"; }
 lock_key() {
   case "$1" in
     "$TOOLING_DOT"/*) printf '.claude/%s' "${1#"$TOOLING_DOT"/}" ;;
     *) printf '%s' "${1#"$PROTECT_ROOT"/}" ;;
   esac
 }
-lock_untouched() { [ -n "$LOCK" ] && [ -f "$LOCK" ] && [ "$(jq -r --arg k "$(lock_key "$1")" '.[$k] // ""' "$LOCK")" = "$(tree_hash "$1" | cksum)" ]; }
+lock_untouched() { local dst="$1"; [[ -n "$LOCK" ]] && [[ -f "$LOCK" ]] && [[ "$(jq -r --arg k "$(lock_key "$dst")" '.[$k] // ""' "$LOCK")" = "$(tree_hash "$dst" | cksum)" ]]; }
 lock_record() {
-  [ -n "$LOCK" ] || return 0
-  [ -f "$LOCK" ] || echo '{}' > "$LOCK"
-  local t; t="$(mktemp)"
-  jq --arg k "$(lock_key "$1")" --arg v "$(tree_hash "$1" | cksum)" '.[$k] = $v' "$LOCK" > "$t" && mv "$t" "$LOCK"
+  [[ -n "$LOCK" ]] || return 0
+  [[ -f "$LOCK" ]] || echo '{}' > "$LOCK"
+  local dst="$1" t; t="$(mktemp)"
+  jq --arg k "$(lock_key "$dst")" --arg v "$(tree_hash "$dst" | cksum)" '.[$k] = $v' "$LOCK" > "$t" && mv "$t" "$LOCK"
 }
 
 # Skip skill directories that hold only a SKILL.md.template scaffold and no real SKILL.md
@@ -125,25 +125,25 @@ lock_record() {
 # to via relative paths) are NOT template-only and must still be installed.
 is_template_only_skill() { # $1 = skill dir, trailing slash optional
   local d="${1%/}"
-  [ -f "$d/SKILL.md.template" ] && [ ! -f "$d/SKILL.md" ]
+  [[ -f "$d/SKILL.md.template" ]] && [[ ! -f "$d/SKILL.md" ]]
 }
 
 install_claude() {
-  need jq; local root="${PROJECT:-$PWD}"; [ "$USER_SCOPE" = 1 ] && root="$HOME"
+  need jq; local root="${PROJECT:-$PWD}"; [[ "$USER_SCOPE" = 1 ]] && root="$HOME"
   mkdir -p "$root"; root="$(cd "$root" && pwd)"
   init_protected "$root"
   local dot="$TOOLING_DOT"
   init_lock claude
   for p in core-lifecycle guardrails release-ops reviewer-packs writing starter-memory; do
-    [ -d "$HERE/plugins/$p/skills" ] && for s in "$HERE/plugins/$p/skills"/*/; do
+    [[ -d "$HERE/plugins/$p/skills" ]] && for s in "$HERE/plugins/$p/skills"/*/; do
       is_template_only_skill "$s" && continue
       copy "$s" "$dot/skills/$(basename "$s")"; done
-    [ -d "$HERE/plugins/$p/agents" ] && for a in "$HERE/plugins/$p/agents"/*.md; do
+    [[ -d "$HERE/plugins/$p/agents" ]] && for a in "$HERE/plugins/$p/agents"/*.md; do
       copy "$a" "$dot/agents/$(basename "$a")"; done
-    [ -d "$HERE/plugins/$p/hooks" ] && for h in "$HERE/plugins/$p/hooks"/*.sh; do
+    [[ -d "$HERE/plugins/$p/hooks" ]] && for h in "$HERE/plugins/$p/hooks"/*.sh; do
       copy "$h" "$dot/hooks/$(basename "$h")"; done
   done
-  if [ "$WITH_FLEET" = 1 ]; then
+  if [[ "$WITH_FLEET" = 1 ]]; then
     for s in "$HERE/plugins/fleet/skills"/*/; do
       is_template_only_skill "$s" && continue
       copy "$s" "$dot/skills/$(basename "$s")"; done
@@ -157,7 +157,7 @@ install_claude() {
   # rules docs are scoped to a repo's own file layout. Under --user, $root is $HOME --
   # `$HOME/scripts` is never resolved as a repo script root, and $HOME/.claude/rules
   # would apply one repo's path scoping to every repo. So both are project-scope only.
-  if [ "$USER_SCOPE" = 0 ]; then
+  if [[ "$USER_SCOPE" = 0 ]]; then
     copy "$HERE/scripts/repo-config.sh" "$root/scripts/repo-config.sh"
     # Skills/agents cite these as `.claude/rules/<name>.md`; this is where they land.
     for r in "$HERE/docs/rules"/*.md; do copy "$r" "$dot/rules/$(basename "$r")"; done
@@ -175,7 +175,7 @@ install_claude() {
     echo "claude install complete: $dot"
     return 0
   fi
-  [ -f "$settings" ] || echo '{}' > "$settings"
+  [[ -f "$settings" ]] || echo '{}' > "$settings"
 
   # jq's `*` deep-merge replaces (not unions) array-valued keys wholesale. Used naively on the
   # whole document, an adopter with ANY pre-existing hooks.PreToolUse entry would lose every
@@ -185,7 +185,7 @@ install_claude() {
   # anywhere in that event's adopter entries) get appended.
   # The fleet hook ships wired only for the marketplace route (hooks.json), so add it here.
   local base="$HERE/config/base.settings.json"
-  if [ "$WITH_FLEET" = 1 ]; then
+  if [[ "$WITH_FLEET" = 1 ]]; then
     base="$(mktemp)"
     jq '.hooks.SessionStart += [{matcher: "startup|resume|clear|compact",
           hooks: [{type: "command", command: ".claude/hooks/session-handshake.sh", timeout: 10}]}]' \
@@ -332,9 +332,9 @@ install_claude() {
     rm -f "$merged_settings"
     return 1
   fi
-  [ "$WITH_FLEET" = 1 ] && rm -f "$base"
+  [[ "$WITH_FLEET" = 1 ]] && rm -f "$base"
 
-  [ "$had_existing_hooks" = "true" ] && \
+  [[ "$had_existing_hooks" = "true" ]] && \
     echo "note: settings.json already had hook entries — merged (kept every existing entry, added any missing base hook wiring)"
   echo "claude install complete: $dot"
 }
@@ -386,6 +386,7 @@ install_rulesync_platform() {
     copilot)     rulesync_target=copilot ;;
     antigravity) rulesync_target=antigravity-cli ;;
     gemini)      rulesync_target="" ;;  # no rulesync target exists; handled directly below
+    *)           echo "install_rulesync_platform: unsupported platform: $PLATFORM" >&2; exit 2 ;;
   esac
 
   local stage; stage=$(mktemp -d)
@@ -436,7 +437,7 @@ MD
   # produced is then walked and installed into $local_root through copy() --
   # giving this path the same identical/adopter-modified/missing/--force
   # semantics as the claude path.
-  if [ "$PLATFORM" = gemini ]; then
+  if [[ "$PLATFORM" = gemini ]]; then
     # No rulesync generate target exists for Gemini CLI (verified above) --
     # stage GEMINI.md directly from the staged root doc instead.
     mkdir -p "$genout"; cp "$stage/CLAUDE.md" "$genout/GEMINI.md"
@@ -446,7 +447,7 @@ MD
     # the real equivalent is --output-roots.
     ( cd "$stage" && npx --ignore-scripts -y rulesync@16.7.0 generate --targets "$rulesync_target" \
         -f rules,mcp,hooks,permissions --output-roots "$genout" )
-    if [ "$PLATFORM" = antigravity ]; then
+    if [[ "$PLATFORM" = antigravity ]]; then
       # Two more rulesync-side degradations for antigravity-cli, both silent
       # (stderr-only, easy to miss) and confirmed on every run against this
       # repo's real staged content:
@@ -470,7 +471,7 @@ MD
 
   # The converted hook configs still run .claude/hooks/<name>.sh, so ship those scripts too.
   for p in core-lifecycle guardrails release-ops reviewer-packs writing starter-memory; do
-    [ -d "$HERE/plugins/$p/hooks" ] && for h in "$HERE/plugins/$p/hooks"/*.sh; do
+    [[ -d "$HERE/plugins/$p/hooks" ]] && for h in "$HERE/plugins/$p/hooks"/*.sh; do
       copy "$h" "$local_root/.claude/hooks/$(basename "$h")"; done
   done
 
@@ -489,9 +490,10 @@ MD
         copy "$s" "$local_root/.agents/skills/$(basename "$s")"
       done
       ;;
+    *) ;;  # copilot and gemini have no native .agents skills tree
   esac
 
-  [ "$PLATFORM" = copilot ] && echo "NOTE: Copilot hook support is partial — rulesync skips PreToolUse/PostToolUse matcher hooks for copilot (not supported), keeping only UserPromptSubmit-shaped hooks. See CAPABILITIES.md."
+  [[ "$PLATFORM" = copilot ]] && echo "NOTE: Copilot hook support is partial — rulesync skips PreToolUse/PostToolUse matcher hooks for copilot (not supported), keeping only UserPromptSubmit-shaped hooks. See CAPABILITIES.md."
   echo "$PLATFORM install complete: $local_root"
 }
 
