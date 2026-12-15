@@ -207,8 +207,8 @@ BLOCKED: Cannot ${TOOL_NAME:-Edit} an existing migration file:
     $FILE_PATH
 
 Migrations are immutable once written (.claude/rules/migrations.md). To change
-schema behavior, add a NEW migration with the next sequential number using the
-Write tool, e.g.:
+schema behavior, add a NEW migration with the next id the repo's migration
+rules allow (by default the next after the highest), using the Write tool, e.g.:
     ${MIGRATIONS_REL%/}/000058_fix_something.up.sql
     ${MIGRATIONS_REL%/}/000058_fix_something.down.sql
 
