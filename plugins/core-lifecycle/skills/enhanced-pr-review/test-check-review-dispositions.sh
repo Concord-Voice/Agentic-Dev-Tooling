@@ -733,18 +733,34 @@ SHIM
     chmod +x "$TMP/gh"
 }
 run_shim() { # run_shim <name> <expected-exit> <fixture> <pr-view-behavior> [output-substring]
+    # OPEN_OK (default 0) sets CV_COMPANION_OPEN_OK: 1 = review in progress, 0 = merge gate.
     local name="$1" want="$2" json="$3" behavior="$4" expect="${5:-}"
     gh_shim "$behavior"
     printf '%s' "$json" > "$TMP/f.json"
-    local out; out=$(CV_REVIEW_FIXTURE="$TMP/f.json" PATH="$TMP:$PATH" "$SCRIPT" 999 2>&1); local got=$?
+    local out; out=$(CV_COMPANION_OPEN_OK="${OPEN_OK:-0}" CV_REVIEW_FIXTURE="$TMP/f.json" PATH="$TMP:$PATH" "$SCRIPT" 999 2>&1); local got=$?
     if [[ "$got" -eq "$want" && "$out" == *"$expect"* ]]; then printf '  ok   %-52s (exit %d)\n' "$name" "$got"; pass=$((pass+1))
     else printf '  FAIL %-52s (want %d, got %d)\n' "$name" "$want" "$got"; printf '%s\n' "$out" | sed 's/^/         | /'; fail=$((fail+1)); fi
 }
 
 COMPANION_DOC="$(doc "$(thread true "$XBOT" "$BOT,$(human '<!-- cv-disposition: companion evidence: #1234 -->')")" "$BOT_TOP,$RECON")"
 
-run_shim "Assertion 2: companion PR is open -> pass" 0 "$COMPANION_DOC" \
-    'echo "https://github.com/example-org/example-repo/pull/1234 OPEN"; exit 0'
+OPEN_OK=1 run_shim "Assertion 2: open companion, review in progress -> pass" 0 "$COMPANION_DOC" \
+    'echo "https://github.com/example-org/example-repo/pull/1234 OPEN"; exit 0' \
+    "companion PR #1234 is open; it must merge"
+
+# The merge gate: an open companion can still change or never land, so the PR
+# it fixes is not approved or merged until the companion has merged.
+run_shim "Assertion 2: open companion at the merge gate -> block" 1 "$COMPANION_DOC" \
+    'echo "https://github.com/example-org/example-repo/pull/1234 OPEN"; exit 0' \
+    "companion PR #1234 is still open"
+
+# Only the exact value 1 relaxes the gate.
+OPEN_OK=true run_shim "Assertion 2: OPEN_OK other than 1 -> block" 1 "$COMPANION_DOC" \
+    'echo "https://github.com/example-org/example-repo/pull/1234 OPEN"; exit 0' \
+    "companion PR #1234 is still open"
+
+OPEN_OK=1 run_shim "Assertion 2: merged companion, review in progress -> pass" 0 "$COMPANION_DOC" \
+    'echo "https://github.com/example-org/example-repo/pull/1234 MERGED"; exit 0'
 
 run_shim "Assertion 2: companion PR is merged -> pass" 0 "$COMPANION_DOC" \
     'echo "https://github.com/example-org/example-repo/pull/1234 MERGED"; exit 0'
