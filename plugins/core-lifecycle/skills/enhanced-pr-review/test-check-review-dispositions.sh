@@ -11,6 +11,7 @@
 #
 # Style mirrors scripts/check-env-file.test.sh.
 set -uo pipefail
+report_ok() { local name="$1"; printf '  ok   %-52s\n' "$name"; }
 report_ok_exit() { local name="$1" got="$2"; printf '  ok   %-52s (exit %d)\n' "$name" "$got"; }
 report_fail_exit() { local name="$1" want="$2" got="$3"; printf '  FAIL %-52s (want %d, got %d)\n' "$name" "$want" "$got"; }
 readonly INDENT_OUTPUT='s/^/         | /'
@@ -86,7 +87,7 @@ run_out() {
     local out
     out=$(CV_REVIEW_FIXTURE="$TMP/f.json" CV_SKIP_EXISTENCE_CHECKS=1 "$SCRIPT" 999 2>&1)
     if printf '%s' "$out" | grep -F -- "$want" >/dev/null; then
-        printf '  ok   %-52s\n' "$name"
+        report_ok "$name"
         pass=$((pass + 1))
     else
         printf '  FAIL %-52s (missing: %s)\n' "$name" "$want"
@@ -428,7 +429,7 @@ own_json=$(doc "" "$(botsay copilot-pull-request-reviewer "$BOT_VERDICT"),$(bots
 printf '%s' '{"bots":[{"match":"copilot","name":"Copilot","login":["copilot-pull-request-reviewer[bot]","Copilot"]}]}' > "$TMP/own.json"
 printf '%s' "$own_json" > "$TMP/own-f.json"
 err=$(CV_REVIEW_FIXTURE="$TMP/own-f.json" CV_REPO_CONFIG="$TMP/own.json" CV_SKIP_EXISTENCE_CHECKS=1 "$SCRIPT" 999 2>&1 >/dev/null); rc=$?
-if [[ "$rc" -eq 0 && "$err" != *"more than one account"* ]]; then printf '  ok   %-52s\n' "no STOP: a match hitting only the entry's own logins"; pass=$((pass+1))
+if [[ "$rc" -eq 0 && "$err" != *"more than one account"* ]]; then report_ok "no STOP: a match hitting only the entry's own logins"; pass=$((pass+1))
 else printf '  FAIL %-52s (exit %d)\n' "no STOP: a match hitting only the entry's own logins" "$rc"; printf '%s\n' "$err" | sed "$INDENT_OUTPUT"; fail=$((fail+1)); fi
 
 badroster "STOP: malformed roster is loud, not silent login-only" 2 \
@@ -783,7 +784,7 @@ for skill in "$(dirname "$SCRIPT")/SKILL.md" "$(dirname "$SCRIPT")/../dev-lifecy
     # merge-gate run was flipped to the relaxed value, which the loop below would skip.
     review_sites=$(grep -cE 'CV_COMPANION_OPEN_OK=1 bash -c "\$GATE_SH" check-review-dispositions' "$skill" || true)
     if [[ "$review_sites" -le 1 ]]; then
-        printf '  ok   %-52s\n' "at most one review-time site (${skill##*/skills/})"; pass=$((pass+1))
+        report_ok "at most one review-time site (${skill##*/skills/})"; pass=$((pass+1))
     else
         printf '  FAIL %-52s (found %d)\n' "at most one review-time site (${skill##*/skills/})" "$review_sites"; fail=$((fail+1))
     fi
@@ -801,7 +802,7 @@ for skill in "$(dirname "$SCRIPT")/SKILL.md" "$(dirname "$SCRIPT")/../dev-lifecy
         fi
     done < <(grep -E 'bash -c "\$GATE_SH" check-review-dispositions' "$skill" | grep -v 'CV_COMPANION_OPEN_OK=1')
 done
-if [[ "$merge_sites" -ge 1 ]]; then printf '  ok   %-52s\n' "merge-gate call sites found ($merge_sites)"; pass=$((pass+1))
+if [[ "$merge_sites" -ge 1 ]]; then report_ok "merge-gate call sites found ($merge_sites)"; pass=$((pass+1))
 else printf '  FAIL %-52s\n' "no merge-gate call site found in SKILL.md"; fail=$((fail+1)); fi
 
 run_shim "Assertion 2: companion PR closed unmerged -> block" 1 "$COMPANION_DOC" \
@@ -1012,7 +1013,7 @@ run_pages_out() { # run_pages_out <name> <expected-substring> <threads> <comment
     paginate_shim
     local out; out=$(CV_TEST_PAGES="$TMP/pages" PATH="$TMP:$PATH" "$SCRIPT" 999 2>&1)
     if printf '%s' "$out" | grep -F -- "$want" >/dev/null; then
-        printf '  ok   %-52s\n' "$name"; pass=$((pass+1))
+        report_ok "$name"; pass=$((pass+1))
     else
         printf '  FAIL %-52s (missing: %s)\n' "$name" "$want"
         printf '%s\n' "$out" | sed "$INDENT_OUTPUT"; fail=$((fail+1))
