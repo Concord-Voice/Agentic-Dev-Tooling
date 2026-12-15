@@ -35,10 +35,7 @@ bash "$ROOT/scripts/test-native-agents.sh"
 "$SYNC_REAL_PYTHON" -m coverage run --parallel-mode "$ROOT/scripts/test-claude-architect.py"
 "$SYNC_REAL_PYTHON" -m coverage run --parallel-mode "$ROOT/scripts/test-protected-sonar.py"
 "$SYNC_REAL_PYTHON" -m coverage run --parallel-mode "$ROOT/scripts/test-weekly-deps-risk-policy.py"
-mkdir "$TMP/v8" "$TMP/panel"
-NODE_V8_COVERAGE="$TMP/v8" DESIGN_PANEL_MODULE_DIR="$TMP/panel" bash "$ROOT/scripts/test-design-panel.sh"
-"$SYNC_REAL_PYTHON" -m coverage run --parallel-mode "$ROOT/scripts/v8-lcov.py" \
-  "$TMP/v8" "$TMP/panel/design-panel.mjs" plugins/core-lifecycle/workflows/design-panel.js "$JS_OUTPUT"
+DESIGN_PANEL_LCOV="$JS_OUTPUT" bash "$ROOT/scripts/test-design-panel.sh"
 "$SYNC_REAL_PYTHON" -m coverage combine --quiet "$TMP"
 "$SYNC_REAL_PYTHON" -m coverage report --include='*/sync-shared-safe.py' --fail-under=80
 "$SYNC_REAL_PYTHON" -m coverage report --include='*/render-agent-profiles.py' --fail-under=80
@@ -48,5 +45,4 @@ architect_sources="*/architect_git_evidence.py,*/architect_git_mcp.py,*/claude-a
 "$SYNC_REAL_PYTHON" -m coverage report --include="$architect_sources" --fail-under=80
 "$SYNC_REAL_PYTHON" -m coverage report --include='*/protected_sonar.py' --fail-under=80
 "$SYNC_REAL_PYTHON" -m coverage report --include='*/weekly-deps/classify.py' --fail-under=80
-"$SYNC_REAL_PYTHON" -m coverage report --include='*/v8-lcov.py' --fail-under=80
-"$SYNC_REAL_PYTHON" -m coverage xml --quiet --include='*/sync-shared-safe.py,*/render-agent-profiles.py,*/codex-isolated-review.py,*/codex_review_session.py,*/test-codex-isolated-review.py,*/resolve-fleet-workflow.py,*/native-issue-index.py,*/test-fleet-workflows.py,*/protected_sonar.py,*/weekly-deps/classify.py,*/v8-lcov.py,'"$architect_sources" -o "$OUTPUT"
+"$SYNC_REAL_PYTHON" -m coverage xml --quiet --include='*/sync-shared-safe.py,*/render-agent-profiles.py,*/codex-isolated-review.py,*/codex_review_session.py,*/test-codex-isolated-review.py,*/resolve-fleet-workflow.py,*/native-issue-index.py,*/test-fleet-workflows.py,*/protected_sonar.py,*/weekly-deps/classify.py,'"$architect_sources" -o "$OUTPUT"

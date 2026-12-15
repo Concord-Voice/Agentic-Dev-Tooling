@@ -36,7 +36,7 @@ CALLER_PATH = ".github/workflows/sonarcloud.yml"
 ARTIFACT, REPORT = "sync-coverage", "sync-coverage.xml"
 JS_ARTIFACT, JS_REPORT = "js-coverage", "js-coverage.lcov"
 # The only lcov records the JS report may hold; anything else is refused.
-LCOV_LINE = re.compile(r"(?:DA:[1-9][0-9]{0,6},[0-9]{1,12}|L[FH]:[0-9]{1,7}|end_of_record)\Z")
+LCOV_LINE = re.compile(r"(?:DA:[1-9]\d{0,6},\d{1,12}|L[FH]:\d{1,7}|end_of_record)\Z", re.ASCII)
 SOURCE_DIR = "scripts"  # Compatibility with legacy coverage reports rooted at scripts/.
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 LIVE = ("queued", "in_progress", "requested", "waiting", "pending")

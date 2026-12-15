@@ -215,6 +215,7 @@ class ReportData(unittest.TestCase):
                LCOV.replace(b"SF:scripts/panel.js", b"SF:/etc/passwd"),
                LCOV.replace(b"DA:2,0", b"FN:2,x"),                 # record type not allowed
                LCOV.replace(b"DA:2,0", b"DA:2,0 trailing"),
+               LCOV.replace(b"DA:2,0", "DA:\u0662,0".encode()),  # non-ASCII digit
                LCOV.replace(b"end_of_record\n", b""),             # record left open
                b"DA:1,1\nend_of_record\n",                        # line data before SF
                LCOV + LCOV.replace(b"end_of_record\n", b"SF:scripts/panel.js\n"),
