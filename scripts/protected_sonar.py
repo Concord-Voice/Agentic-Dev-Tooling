@@ -247,6 +247,20 @@ def coverage_report(content, files, base):
         raise Reject("coverage report XML invalid") from None
 
 
+LCOV_INVALID = "JS coverage report record invalid"
+
+
+def lcov_source(path, files, seen, base):
+    """Return the re-rooted SF line for `path`, a JS file in the tree not named before."""
+    name = safe_path(path)
+    if name not in files or not name.endswith((".js", ".mjs", ".cjs")):
+        raise Reject("JS coverage report names a file outside the PR tree")
+    if name in seen:
+        raise Reject(LCOV_INVALID)
+    seen.add(name)
+    return f"SF:{base / name}"
+
+
 def lcov_report(content, files, base):
     """Return the lcov report with each SF re-rooted at `base`, naming only JS files in the tree."""
     try:
@@ -258,21 +272,15 @@ def lcov_report(content, files, base):
     out, seen, open_record = [], set(), False
     for line in lines:
         if line.startswith("SF:") and not open_record:
-            name = safe_path(line[3:])
-            if name not in files or not name.endswith((".js", ".mjs", ".cjs")):
-                raise Reject("JS coverage report names a file outside the PR tree")
-            if name in seen:
-                raise Reject("JS coverage report record invalid")
-            seen.add(name)
-            out.append(f"SF:{base / name}")
+            out.append(lcov_source(line[3:], files, seen, base))
             open_record = True
         elif open_record and LCOV_LINE.match(line):
             out.append(line)
             open_record = line != "end_of_record"
         else:
-            raise Reject("JS coverage report record invalid")
+            raise Reject(LCOV_INVALID)
     if open_record or not out:
-        raise Reject("JS coverage report record invalid")
+        raise Reject(LCOV_INVALID)
     return ("\n".join(out) + "\n").encode("utf-8")
 
 
