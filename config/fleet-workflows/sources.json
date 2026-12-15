@@ -12,7 +12,7 @@
     "sha256": "ea2ab9aa17d0977815f226553cfb74dd9dda389aa4f895461dee795e900bcf32"
   },
   "dev-lifecycle/SKILL.md": {
-    "sha256": "7b972dea16d0bedaec65ccfe3eb49d33f6bee5866f6578a692718000bbfa0ee4",
+    "sha256": "2d5ec8f5871d4ae352555c429534c009be124dc3ca81d8ab706866c38735e5e0",
     "edits": [
       [55, 72, "> source \"${FLEET_SKILLS:?}/_shared/repo-config.sh\" && fleet_load_config \"$RC_OID\" || { echo \"Unknown default-branch configuration\" >&2; return 1 2>/dev/null || exit 1; }"],
       [74, 75, "# The verified configuration is already bound in memory."],
@@ -46,7 +46,7 @@
       [1514, 1514, "Consult the [fleet catalog](../_shared/dispatchable-skills.md) for this stage and record required, completed and held coverage."],
       [1906, 1907, "bash \"${FLEET_SKILLS:?}/dev-lifecycle/phase75-monitor.sh\" <PR>"],
       [2001, 2003, "Consult the [fleet catalog](../_shared/dispatchable-skills.md) for this stage and record required, completed and held coverage. Open the sibling [enhanced review](../enhanced-pr-review/SKILL.md) for the exact head. Dispatch the reviewers in the [fleet review table](../_shared/pr-review-agent-dispatch.md) natively. Record unmet coverage for the maintainer."],
-      [2032, 2035, "   source \"${FLEET_SKILLS:?}/_shared/repo-config.sh\" && fleet_check_dispositions \"<PR>\" \"${FLEET_TARGET_REPO:?}\""],
+      [2032, 2035, "   source \"${FLEET_SKILLS:?}/_shared/repo-config.sh\" && CV_COMPANION_OPEN_OK=1 fleet_check_dispositions \"<PR>\" \"${FLEET_TARGET_REPO:?}\""],
       [2040, 2040, "Apply routine fixes with the owning producer. Cross-boundary, sensitive, or twice-failed changes return to the maintainer."],
       [2098, 2098, "Consult the [fleet catalog](../_shared/dispatchable-skills.md) for this stage and record required, completed and held coverage."],
       [2117, 2120, "source \"${FLEET_SKILLS:?}/_shared/repo-config.sh\" && fleet_check_dispositions \"$PR_NUMBER\" \"${FLEET_TARGET_REPO:?}\""],
@@ -54,7 +54,7 @@
     ]
   },
   "enhanced-pr-review/SKILL.md": {
-    "sha256": "860180cfadaa8d6a165555236d9981a69e03624866d49a689ab489532f258c61",
+    "sha256": "53bfee98f1f8ac3bfde826db1e69534aa3798fde2ed8af44e1a39fac24513dc4",
     "edits": [
       [3, 3, "description: Reconcile bot and independent defensive reviews, quality signals and thread dispositions on the current PR head."],
       [32, 33, "> Dispatch the reviewers in the [fleet review table](../_shared/pr-review-agent-dispatch.md) natively. Record unmet coverage for the maintainer."],
@@ -68,7 +68,7 @@
       [596, 596, "| security-reviewer | subagent | 1 | row 3 |"],
       [604, 604, "| 3 | <finding> | security-reviewer | PR thread | Accepted | fixed in commit |"],
       [613, 613, "Write reviewer names bare when posting authorized GitHub messages."],
-      [643, 646, "source \"${FLEET_SKILLS:?}/_shared/repo-config.sh\" && fleet_check_dispositions \"$0\" \"${FLEET_TARGET_REPO:?}\""],
+      [643, 646, "source \"${FLEET_SKILLS:?}/_shared/repo-config.sh\" && CV_COMPANION_OPEN_OK=1 fleet_check_dispositions \"$0\" \"${FLEET_TARGET_REPO:?}\""],
       [664, 667, "source \"${FLEET_SKILLS:?}/_shared/repo-config.sh\" && fleet_check_dispositions \"$0\" \"${FLEET_TARGET_REPO:?}\""],
       [853, 853, "1. No open BLOCK-severity findings from any required reviewer or release signal."],
       [897, 897, "| Reviewers from the fleet table | status | exact head and actual coverage |"],
@@ -76,7 +76,7 @@
     ]
   },
   "enhanced-pr-review/check-review-dispositions.sh": {
-    "sha256": "18cd4bdc4d86b3f1a8cf0acbab9641d4321b909a6e1ad6d1f59180f9adaa7cd9"
+    "sha256": "7be2f9be426a5815adc99a6661ea02c8b82671ba5e6e2692a3280e0e2162be71"
   },
   "enhanced-pr-review/references/maintainer-decisions.md": {
     "sha256": "72cb1238df8c238267713845aea358d6a2665e88962d4ed583d941f0a419b668"

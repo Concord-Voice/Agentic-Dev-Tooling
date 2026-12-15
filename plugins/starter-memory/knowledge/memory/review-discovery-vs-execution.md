@@ -10,7 +10,7 @@ When running a PR review pass, two disciplines apply:
 **1. Every finding gets one of three dispositions, defended in writing.**
 - **Fixed** in this PR (the default).
 - **Rejected-with-reason**: the finding is wrong for this code, with evidence (rule path, test, measurement).
-- **Companion-PR-now**: the fix is disproportionate for this PR, so it is opened now and lands before or with it, with explicit developer approval.
+- **Companion-PR-now**: the fix is disproportionate for this PR, so it is opened now and merges before it, with explicit developer approval.
 
 There are no deferrals and no follow-up issues. "Out of scope", "preexisting" and "we can do it later" are not rejections.
 

@@ -2008,7 +2008,7 @@ Display the triage table. In `On-the-Loop`, checkpoint as below. In the other mo
 Reconciliation complete. N findings across M reviewers.
 - Fix in this PR: N
 - Reject (false positive / intentional, with the reason): N
-- Companion PR now (fix opened now, lands before or with this PR): N
+- Companion PR now (fix opened now, merges before this PR): N
 - Conflicts: N (need your decision)
 
 Apply fixes and record a disposition on every thread? [yes / review each / skip]
@@ -2020,19 +2020,19 @@ Apply fixes and record a disposition on every thread? [yes / review each / skip]
 
 Applying fixes and deciding findings are different acts, and only the first one leaves a trace by default. A fix commit records *that* code changed; nothing in the commit says which reviewer's comment it answers, and a finding that was correctly dismissed leaves no artifact at all. The result is a PR whose conversations are closed but whose decisions are unrecoverable — the reviewer cannot tell whether their finding was fixed, rejected on merit, or simply lost.
 
-So Phase 8's exit condition is the **disposition ledger** defined in [`/enhanced-pr-review` Post-Report](../enhanced-pr-review/SKILL.md): every qualifying inline review thread carries one reply with the reasoning plus a `cv-disposition` marker, authored by an `OWNER`/`MEMBER`: `<!-- cv-disposition: accepted evidence: <sha> -->` (Fixed), `rejected evidence: <reason>`, `companion evidence: #<PR>` (fixed now in a companion PR that must be open or merged), or `undecided evidence: <what it waits on>` (a blocking interim state, not a final disposition). A `deferred` marker always blocks the gate. Every triage row carries the `Thread` handle that ties it to the conversation it answers. Bot reviewers post a summary comment and then one comment per finding, so both surfaces need answering — the per-finding threads through their markers, the summary comments through the Phase 3.5 reconciliation post.
+So Phase 8's exit condition is the **disposition ledger** defined in [`/enhanced-pr-review` Post-Report](../enhanced-pr-review/SKILL.md): every qualifying inline review thread carries one reply with the reasoning plus a `cv-disposition` marker, authored by an `OWNER`/`MEMBER`: `<!-- cv-disposition: accepted evidence: <sha> -->` (Fixed), `rejected evidence: <reason>`, `companion evidence: #<PR>` (fixed now in a companion PR that must merge before this PR), or `undecided evidence: <what it waits on>` (a blocking interim state, not a final disposition). A `deferred` marker always blocks the gate. Every triage row carries the `Thread` handle that ties it to the conversation it answers. Bot reviewers post a summary comment and then one comment per finding, so both surfaces need answering — the per-finding threads through their markers, the summary comments through the Phase 3.5 reconciliation post.
 
 Three things follow, and none is optional:
 
 1. **When a bot or rostered machine reviewer spoke, `/enhanced-pr-review` publishes its Phase 3.5 post** covering bot and specialist findings and their decisions. Edit this one post in place as review progresses. For human-only findings, link each source and its existing written decision directly. A separate post is optional.
-2. **No finding is deferred and none gets a follow-up issue.** Every finding is Fixed in this PR, Rejected-with-reason, or fixed now in a companion PR (`/enhanced-pr-review` §2.5.2, with explicit developer sign-off). A `companion` disposition is complete only when its PR exists and is open or merged: the gate calls `gh pr view` and fails closed. A companion PR that was never opened leaves the finding unaddressed, and it routes back to Fix-in-PR.
+2. **No finding is deferred and none gets a follow-up issue.** Every finding is Fixed in this PR, Rejected-with-reason, or fixed now in a companion PR (`/enhanced-pr-review` §2.5.2, with explicit developer sign-off). A `companion` disposition is complete only when its PR has merged. While review is in progress the gate also accepts an open one; the Step 9.1 merge gate does not. The gate calls `gh pr view` and fails closed. A companion PR that was never opened leaves the finding unaddressed, and it routes back to Fix-in-PR.
 3. **Verify mechanically, not by assertion:**
 
    ```bash
    # Run the config loader block (top of this skill) first, in this same Bash call.
    GATE_REF="$RC_REF"   # from the config loader block above; run that block first in this call
    case "$GATE_REF" in refs/remotes/origin/?*) GATE_SH="$(git show "$GATE_REF:.claude/skills/enhanced-pr-review/check-review-dispositions.sh")" ;; *) GATE_SH= ;; esac
-   if [ -n "$GATE_SH" ]; then bash -c "$GATE_SH" check-review-dispositions "<PR>"; else echo "UNKNOWN: no gate script on $GATE_REF" >&2; (exit 3); fi
+   if [ -n "$GATE_SH" ]; then CV_COMPANION_OPEN_OK=1 bash -c "$GATE_SH" check-review-dispositions "<PR>"; else echo "UNKNOWN: no gate script on $GATE_REF" >&2; (exit 3); fi
    ```
 
    Exit 0 verifies the qualifying inline dispositions and bot reconciliation. Check linked maintainer decisions separately. Exit 1 → the blocking list names each gap. Exit 2 → the check could not run; treat as UNKNOWN and re-run, never as clean. Any other exit (3 when no gate script could be read from the default branch, or a crash) → UNKNOWN, never clean.
@@ -2122,7 +2122,7 @@ if [ -n "$GATE_SH" ]; then bash -c "$GATE_SH" check-review-dispositions "$PR_NUM
 
 Branch on the exit code — and on nothing else:
 
-- **Exit 0** → every qualifying inline thread carries a decision, no thread is `deferred`, every `companion` disposition names an open or merged PR, and the Phase 3.5 reconciliation post accounts for every bot or rostered machine reviewer that spoke. Proceed to Step 9.1.5.
+- **Exit 0** → every qualifying inline thread carries a decision, no thread is `deferred`, every `companion` disposition names a merged PR (this run leaves `CV_COMPANION_OPEN_OK` unset, so an open companion blocks until it merges), and the Phase 3.5 reconciliation post accounts for every bot or rostered machine reviewer that spoke. Proceed to Step 9.1.5.
 - **Exit 1** → the blocking list is printed, one line per gap. Threads carrying a disposition but never marked resolved are batch-resolvable per [`/enhanced-pr-review` Step 4.3](../enhanced-pr-review/SKILL.md) (which uses the same script); everything else needs a decision recorded. Do NOT proceed to Step 9.2. The developer re-invokes `/dev-lifecycle $0` after addressing.
 - **Exit 2** → the check could not be made. This is **UNKNOWN, not clean** — a rate-limited or auth-failed lookup returns no violations, and reading that as a pass is the exact failure the fail-closed exit exists to prevent. Re-run before merging.
 - **Any other exit code** (3 when no gate script could be read from the default branch, 126/127, a crash) → UNKNOWN, never clean. Do NOT proceed to Step 9.2.
