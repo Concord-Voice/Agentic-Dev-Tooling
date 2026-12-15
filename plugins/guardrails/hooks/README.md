@@ -17,7 +17,7 @@ expanded permissions deny/allow list, and optional third-party hook entries.
 | Hook | Tool | When it fires | What it does |
 |---|---|---|---|
 | [`auto-format.sh`](auto-format.sh) | PostToolUse(Edit/Write) | After every file edit | Runs the appropriate formatter (prettier, gofmt) on the changed file. |
-| [`destructive-commands.sh`](destructive-commands.sh) | PreToolUse(Bash) | Before every Bash command | Blocks force-push (not `--force-with-lease`), `git reset --hard`, `git clean -f`, recursive `rm`, working-tree `git checkout`/`git restore`, `git branch -D`, `DROP TABLE`, `pkill`, etc. A best-effort regex guard: it covers common forms, not every shell construct, so keep the settings.json deny list too. Needs `perl` (standard on macOS and most Linux images) to read quoted spans; without it the hook blocks every Bash command. See "Scoped bypass channels" below. |
+| [`destructive-commands.sh`](destructive-commands.sh) | PreToolUse(Bash) | Before every Bash command | Blocks force-push (not `--force-with-lease`), `git reset --hard`, `git clean -f`, recursive `rm`, working-tree `git checkout`/`git restore`, `git branch -D`, `DROP TABLE`, `pkill`, etc. A best-effort regex guard: it covers common forms, not every shell construct, so keep the settings.json deny list too. Needs `perl` (standard on macOS and most Linux images) to read quoted spans; without it the hook blocks every Bash command. A deliberate `git branch -D` is blocked too; the user runs or approves it. |
 | [`detect-secrets.sh`](detect-secrets.sh) | UserPromptSubmit | On prompt submit | Scans the submitted prompt for likely secrets (AWS keys, GitHub tokens, PEM blobs, etc.) and blocks submission on a high-confidence match. |
 | [`issue-creation-nudge.sh`](issue-creation-nudge.sh) | UserPromptSubmit | On prompt submit | When the prompt asks for a new GitHub issue, adds a one-line `additionalContext` that points Claude at `/issue-creation`. |
 | [`protect-applied-migrations.sh`](protect-applied-migrations.sh) | PreToolUse(Edit/Write) | Before editing or overwriting a migration file | Blocks edits to migrations that already shipped to production. Write may create a new migration file, never overwrite one. |
@@ -38,50 +38,7 @@ A pull-request checkout controls its own `.claude/repo-config.json`. The hooks t
 
 ## Scoped bypass channels
 
-A few hooks support per-invocation bypass to avoid friction for legitimate automation that the static block would otherwise prevent. **Each bypass is structurally narrow** (one specific operation, not a global escape hatch) and uses a different mechanism appropriate to the use case.
-
-### `destructive-commands.sh` — env-var prefix for `git branch -D`
-
-**Mechanism.** Prepend `env CLAUDE_HOOK_ALLOW_BRANCH_DELETE=1` to a `git branch -D <branch>` invocation:
-
-```bash
-env CLAUDE_HOOK_ALLOW_BRANCH_DELETE=1 git branch -D feature/foo-bar
-```
-
-The hook string-matches the prefix in the command text (NOT the inherited env var — see "Detection model" below), strips it, then validates the remainder is exactly `git branch -D <branch>` with no shell metacharacters. Any chained command, command-substitution, or branch name with `;` / `&&` / `||` / `` ` `` / `$()` re-triggers the standard block.
-
-**Use case.** The `commit-commands:clean_gone` skill iterates over `[gone]` branches and calls `git branch -D` on each. Without this bypass, every `clean_gone` invocation hits the block and requires a 3-step chmod-dance workaround. With the bypass, the skill prepends the prefix to its inner `git branch -D` call and runs end-to-end.
-
-**Detection model.** The hook runs in the shell that *receives* the command, not the shell that *executes* it — so the env var on the actual subprocess (`env VAR=1 cmd`) doesn't propagate to the hook's process. The hook must inspect the command STRING itself. This gives a stricter security guarantee: bypass is only honored when the command literally begins with the prefix; you can't trip it accidentally by exporting `CLAUDE_HOOK_ALLOW_BRANCH_DELETE=1` in your shell.
-
-**Logging.** Every bypass invocation emits `BYPASS: branch delete authorized (CLAUDE_HOOK_ALLOW_BRANCH_DELETE=1): <command>` to stderr. Post-hoc transcript review can identify every bypass event.
-
-**Out of scope.** The bypass is scoped to `git branch -D` ONLY. `git push --force`, `git reset --hard`, `rm -rf`, `pkill`, etc. continue to block unconditionally.
-
-**Plugin-cache customization.** The `commit-commands:clean_gone` skill lives in the upstream plugin cache and must be customized to use the env prefix. The customization is documented in `.claude/rules/plugin-cache-customization.md` (installed there by `install.sh claude`; source: [`docs/rules/plugin-cache-customization.md`](../../../docs/rules/plugin-cache-customization.md)), and the bypass itself is covered by [`scripts/test-hooks.sh`](../../../scripts/test-hooks.sh). The auto-mode classifier blocks agent-side edits to upstream plugin files, so the customization is a one-time manual step after merge (re-applied after each plugin upgrade per the rule file's "Re-applying after a plugin upgrade" procedure).
-
-### `protect-sensitive.sh` — marker file
-
-**Mechanism.** Write a list of authorized file paths, relative to the project root, to `~/.claude/hook-bypass/<repo-key>/<branch-key>.txt`. The hook reads the file and allows edits to listed paths.
-
-- `<repo-key>` is the canonical path of the directory Claude Code was opened in (`CLAUDE_PROJECT_DIR`, else the checkout's top level) without its leading `/`, with each `_` written as `_u`, each space as `_w` and each `/` as `__`. Two paths never share a key. A path with any other character outside `[A-Za-z0-9._ /-]` gets no marker.
-- `<branch-key>` is the current branch encoded the same way: each `_` as `_u`, then each `/` as `__`. A branch with a character outside `[A-Za-z0-9._/-]` gets no marker.
-- `bash .claude/hooks/protect-sensitive.sh --marker-path [project-dir]` prints the path for the current branch.
-
-The hook reads markers only from your home folder, never from the repository, so a pull request cannot supply one. It refuses a marker when the marker or any folder from `~/.claude` down to it is a symlink, is not owned by you, or is spelled differently on disk (another letter case, for example). Write the marker yourself, in your own terminal. The hook does not parse shell commands for marker writes; the settings `install.sh` merges guard the folder instead:
-
-- `permissions.deny` holds `Edit(~/.claude/hook-bypass/**)`, which stops Write, Edit and NotebookEdit. The hook backs it up for file tools only: it refuses any file path with a component named `hook-bypass`, in any letter case, with `..` read both as the kernel walks it and as tidied text, after resolving its folders and following a last-component link chain, even in a repository with no patterns. It also refuses writes to any hard-linked file, which may be a marker under another name.
-**Residual risk:** shell commands are not guarded, so a shell command can write a marker. A session without these settings has no guard at all.
-
-**Use case.** The `commit-commands:clean_gone` skill iterates over `[gone]` branches and calls `git branch -D` on each. Without this bypass, every `clean_gone` invocation hits the block and requires a 3-step chmod-dance workaround. With the bypass, the skill prepends the prefix to its inner `git branch -D` call and runs end-to-end.
-
-**Detection model.** The hook runs in the shell that *receives* the command, not the shell that *executes* it — so the env var on the actual subprocess (`env VAR=1 cmd`) doesn't propagate to the hook's process. The hook must inspect the command STRING itself. This gives a stricter security guarantee: bypass is only honored when the command literally begins with the prefix; you can't trip it accidentally by exporting `CLAUDE_HOOK_ALLOW_BRANCH_DELETE=1` in your shell.
-
-**Logging.** Every bypass invocation emits `BYPASS: branch delete authorized (CLAUDE_HOOK_ALLOW_BRANCH_DELETE=1): <command>` to stderr. Post-hoc transcript review can identify every bypass event.
-
-**Out of scope.** The bypass is scoped to `git branch -D` ONLY. `git push --force`, `git reset --hard`, `rm -rf`, `pkill`, etc. continue to block unconditionally.
-
-**Plugin-cache customization.** The `commit-commands:clean_gone` skill lives in the upstream plugin cache and must be customized to use the env prefix. The customization is documented in `.claude/rules/plugin-cache-customization.md` (installed there by `install.sh claude`; source: [`docs/rules/plugin-cache-customization.md`](../../../docs/rules/plugin-cache-customization.md)), and the bypass itself is covered by [`scripts/test-hooks.sh`](../../../scripts/test-hooks.sh). The auto-mode classifier blocks agent-side edits to upstream plugin files, so the customization is a one-time manual step after merge (re-applied after each plugin upgrade per the rule file's "Re-applying after a plugin upgrade" procedure).
+Only `protect-sensitive.sh` has a bypass, and only the user can grant it: a marker file outside the agent's write reach. `destructive-commands.sh` has none. A deliberate `git branch -D`, including the delete step of `commit-commands:clean_gone`, is blocked, and the user runs or approves it.
 
 ### `protect-sensitive.sh` — marker file
 
@@ -97,8 +54,6 @@ The hook reads markers only from your home folder, never from the repository, so
 **Residual risk:** shell commands are not guarded, so a shell command can write a marker. A session without these settings has no guard at all.
 
 **Use case.** When a spec or plan deliberately edits a security-sensitive file (e.g., a key-rotation feature that touches `/e2ee/`), the brainstorming and writing-plans skills prompt the developer to authorize the bypass once for the branch.
-
-**Why a different mechanism than destructive-commands?** `protect-sensitive` blocks per-file edits across the branch's lifetime (many edits, many files); env-var-per-invocation would be repetitive. `destructive-commands` blocks one specific git operation that fires from a known skill loop; marker-file would be unnecessarily heavy.
 
 See the `skills/brainstorming/SKILL.md` and `skills/writing-plans/SKILL.md` files in the **active** superpowers install for the prompt mechanics. Resolve that path from the plugin manifest rather than guessing a version directory — the cache keeps every version ever downloaded, and only one is loaded:
 
