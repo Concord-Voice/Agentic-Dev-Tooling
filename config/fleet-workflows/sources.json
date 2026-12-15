@@ -12,7 +12,7 @@
     "sha256": "ea2ab9aa17d0977815f226553cfb74dd9dda389aa4f895461dee795e900bcf32"
   },
   "dev-lifecycle/SKILL.md": {
-    "sha256": "d64471905d11a78b5e5bda20754e1b793a995ee27cbdd72b3e325e714f008a91",
+    "sha256": "7b972dea16d0bedaec65ccfe3eb49d33f6bee5866f6578a692718000bbfa0ee4",
     "edits": [
       [55, 72, "> source \"${FLEET_SKILLS:?}/_shared/repo-config.sh\" && fleet_load_config \"$RC_OID\" || { echo \"Unknown default-branch configuration\" >&2; return 1 2>/dev/null || exit 1; }"],
       [74, 75, "# The verified configuration is already bound in memory."],
@@ -54,7 +54,7 @@
     ]
   },
   "enhanced-pr-review/SKILL.md": {
-    "sha256": "813111ba3091c0ef9781a1ba75081a46f01beec4997aecc83ffee86142aae25b",
+    "sha256": "860180cfadaa8d6a165555236d9981a69e03624866d49a689ab489532f258c61",
     "edits": [
       [3, 3, "description: Reconcile bot and independent defensive reviews, quality signals and thread dispositions on the current PR head."],
       [32, 33, "> Dispatch the reviewers in the [fleet review table](../_shared/pr-review-agent-dispatch.md) natively. Record unmet coverage for the maintainer."],
@@ -93,7 +93,7 @@
     "sha256": "d02b11c01188708b5b83922739f5f613150d6e07de4efabdd4c410dcbffc0941"
   },
   "issue-creation/SKILL.md": {
-    "sha256": "3a3f9bf6738937add4c1c5f42848116579577ae83900cb1e9176dc77fd62863a",
+    "sha256": "ed60abf1c7ff392da5cd3763a01a38a22df2dff77ecc21048a8969b66bf462e6",
     "edits": [
       [4, 4, "argument-hint: \"[short topic or title sketch] [--force-standalone] [--parent=ISSUE_URL]\""],
       [23, 26, "On direct or nested entry, bind the intake repository via the verified fleet entry contract. Load its default-branch configuration before planning or mutating issues. Record the verified target repository and ISSUE_CONFIG_OID with the intake. In each fresh shell, bind FLEET_TARGET_REPO and ISSUE_CONFIG_OID from that record and repeat the pinned loader shown in Phase 1 before repository operations. A target or revision change requires a fresh preview and approval. Read the [native sub-issue procedure](../_shared/native-issue-links.md) before interpreting parent arguments, drafting bodies or previewing links."],
@@ -130,7 +130,7 @@
     ]
   },
   "pr-creation/SKILL.md": {
-    "sha256": "e9e6ca1c7f8dc50bb68e3bc8c6ef15d1e1cc3b510ed3aa2547a35aa8c9440fb4",
+    "sha256": "8d5faf950dbe0e2e6da85743335bf4b18e84265ca6d8ce948b60fde2d2a0ccc7",
     "edits": [
       [31, 35, "At stage 5 of the [fixed fleet catalog](../_shared/dispatchable-skills.md), carry forward the docs-in-PR check and prepare metadata. Design work belongs to issue-creation and the development lifecycle."],
       [42, 43, "Load both helpers from the verified edition and use the exact default-branch commit for repository configuration."],
@@ -159,14 +159,14 @@
     ]
   },
   "verify-quality-gate/SKILL.md": {
-    "sha256": "dd6503bef6f01f706ee9464ec8f4dbe1ca9d12c880e5e9d3d7e5637ed2a0f49f",
+    "sha256": "e4b03295e3a018934a9f1efd07b28088578f5f65238c38cab350f15727b75c24",
     "edits": [
       [62, 79, "source \"${FLEET_SKILLS:?}/_shared/repo-config.sh\" && fleet_load_config \"$RC_OID\" || { echo \"Unknown default-branch configuration\" >&2; return 1 2>/dev/null || exit 1; }"],
       [81, 82, "# The verified configuration is already bound in memory."]
     ]
   },
   "weekly-deps/SKILL.md": {
-    "sha256": "3385c7b83b76a409bb289b98421c80099f1e0fecdedacabc3b795af8f13126ea",
+    "sha256": "fd56daf534c12c4c38b8ddf532e9db3c24240f556eee5121d5928e56bb3f85ca",
     "edits": [
       [60, 77, "source \"${FLEET_SKILLS:?}/_shared/repo-config.sh\" && fleet_load_config \"$RC_OID\" || { echo \"Unknown default-branch configuration\" >&2; return 1 2>/dev/null || exit 1; }"],
       [79, 80, "# The verified configuration is already bound in memory."],
