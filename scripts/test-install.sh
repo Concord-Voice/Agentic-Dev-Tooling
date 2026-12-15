@@ -3,6 +3,8 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 fail() { echo "FAIL: $*" >&2; exit 1; }
+# shellcheck disable=SC2016 # $path is a jq variable, not a shell expansion
+readonly SH_QUOTE_FILTER='$path | @sh'
 
 # No args -> usage message on stderr, exit 2.
 set +e
@@ -374,8 +376,8 @@ jq --arg cmd "$custom_absolute" --arg legacy "$legacy_base" '
 mv "$quoted_home/.claude/local-settings.json" "$quoted_home/.claude/settings.json"
 for install in first refresh; do
   HOME="$quoted_home" "$HERE/install.sh" claude --user >/dev/null
-  expected_base="$(jq -nr --arg path "$quoted_home/.claude/hooks/" '$path | @sh')destructive-commands.sh"
-  expected_interpreter="bash $(jq -nr --arg path "$quoted_home/.claude/hooks/" '$path | @sh').format.sh"
+  expected_base="$(jq -nr --arg path "$quoted_home/.claude/hooks/" "$SH_QUOTE_FILTER")destructive-commands.sh"
+  expected_interpreter="bash $(jq -nr --arg path "$quoted_home/.claude/hooks/" "$SH_QUOTE_FILTER").format.sh"
   jq -e --arg command "$expected_interpreter" '[.hooks.PostToolUse[].hooks[].command | select(. == $command)] | length == 1' \
     "$quoted_home/.claude/settings.json" >/dev/null || fail "$install lost or duplicated the interpreter hook"
   jq -e --arg original '"${CLAUDE_PROJECT_DIR}/.claude/hooks/../.format.sh"' \
@@ -390,13 +392,13 @@ for install in first refresh; do
   jq -e '[.hooks.PreToolUse[].hooks[].command | select(contains("protect-env-files.sh"))] | length == 1' \
     "$quoted_home/.claude/settings.json" >/dev/null || fail "$install duplicated a managed hook with a literal ./ segment"
   for name in '.format.sh' './.format.sh' 'format(legacy).sh' 'format+extra@team.sh'; do
-    expected="$(jq -nr --arg path "$quoted_home/.claude/hooks/$name" '$path | @sh')"
+    expected="$(jq -nr --arg path "$quoted_home/.claude/hooks/$name" "$SH_QUOTE_FILTER")"
     actual="$(jq -r --arg command "$expected" '.hooks.PostToolUse[].hooks[].command | select(. == $command)' "$quoted_home/.claude/settings.json")"
     [[ "$actual" == "$expected" ]] || fail "$install lost the absolute quoted custom hook: $name"
     [[ "$(env -u CLAUDE_PROJECT_DIR bash -c "$actual")" == 'custom hook' ]] \
       || fail "$install custom hook did not resolve without CLAUDE_PROJECT_DIR"
   done
-  literal_path="$(jq -nr --arg path "$quoted_home/.claude/hooks/.format.sh" '$path | @sh')"
+  literal_path="$(jq -nr --arg path "$quoted_home/.claude/hooks/.format.sh" "$SH_QUOTE_FILTER")"
   for prefix in 'bash -e' 'env HOOK_MODE=check'; do
     expected="$prefix $literal_path"
     jq -e --arg command "$expected" '[.hooks.PostToolUse[].hooks[].command | select(. == $command)] | length == 1' \
@@ -407,7 +409,7 @@ for install in first refresh; do
   jq -e --arg command 'bash -c "${CLAUDE_PROJECT_DIR}/.claude/hooks/.format.sh"' \
     '[.hooks.PostToolUse[].hooks[].command | select(. == $command)] | length == 1' \
     "$quoted_home/.claude/settings.json" >/dev/null || fail "$install rewrote a quoted shell program as a filename"
-  expected="$(jq -nr --arg path "$quoted_home/.claude/hooks/.format.sh" '$path | @sh')"'; printf '\''suffix\n'\'''
+  expected="$(jq -nr --arg path "$quoted_home/.claude/hooks/.format.sh" "$SH_QUOTE_FILTER")"'; printf '\''suffix\n'\'''
   actual="$(jq -r --arg command "$expected" '.hooks.PostToolUse[].hooks[].command | select(. == $command)' "$quoted_home/.claude/settings.json")"
   [[ "$actual" == "$expected" ]] || fail "$install lost a quoted hook followed by a shell separator"
   [[ "$(env -u CLAUDE_PROJECT_DIR bash -c "$actual")" == $'custom hook\nsuffix' ]] \
