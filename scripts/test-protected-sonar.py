@@ -322,6 +322,17 @@ class Preparation(unittest.TestCase):
         with self.assertRaisesRegex(ps.Reject, "outside the PR tree"):
             ps.prepare(self.candidate, self.tmp / "analysis2", self.tmp / "cov2.xml", api, remote=self.remote)
         self.assertFalse((self.tmp / "analysis2").exists())
+        self.assertFalse((self.tmp / "cov2.xml").exists())  # nothing written on rejection
+        api = self.api(artifacts=[sync, js])
+        api.responses["/actions/artifacts/11/zip"] = zipped(ps.JS_REPORT, LCOV)
+        api.responses["/pulls/5"] = [pr_record(self.head, self.base), pr_record("c" * 40, self.base)]
+        with self.assertRaisesRegex(ps.Reject, "moved"):
+            ps.prepare(self.candidate, self.tmp / "analysis3", self.tmp / "cov3.xml", api, remote=self.remote)
+        self.assertFalse((self.tmp / "cov3.xml").exists() or (self.tmp / "cov3.lcov").exists())
+        api = self.api(artifacts=[sync, js])
+        api.responses["/actions/artifacts/11/zip"] = b""  # an empty download fails closed
+        with self.assertRaises(ps.Reject):
+            ps.prepare(self.candidate, self.tmp / "analysis4", self.tmp / "cov4.xml", api, remote=self.remote)
 
     def test_rejects_pr_that_moves_during_preparation(self):
         api = self.api()

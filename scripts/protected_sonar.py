@@ -367,17 +367,20 @@ def prepare(candidate, directory, report, api, remote=REMOTE):
     check_caller(candidate, run, api.request(f"/pulls/{candidate['pr_number']}"))
     content = one_zip(coverage_artifact(api, run_id, candidate["head_sha"]))
     js_zip = coverage_artifact(api, run_id, candidate["head_sha"], JS_ARTIFACT, required=False)
-    js_content = one_zip(js_zip, JS_REPORT, MAX_LCOV) if js_zip else None
+    js_content = one_zip(js_zip, JS_REPORT, MAX_LCOV) if js_zip is not None else None
     staging = Path(tempfile.mkdtemp(prefix="protected-sonar-", dir=directory.parent))
     try:
         repo = staging / "analysis"
         files = checkout(repo, candidate, remote)
-        report.write_bytes(coverage_report(content, files, directory))
-        if js_content:
-            js_report.write_bytes(lcov_report(js_content, files, directory))
+        # Validate everything before writing anything, so a rejection leaves no output behind.
+        xml = coverage_report(content, files, directory)
+        lcov = lcov_report(js_content, files, directory) if js_content is not None else None
         pr = api.request(f"/pulls/{candidate['pr_number']}")
         pr_ok(candidate, pr)  # A PR move during preparation invalidates the tree.
-        properties(repo, pr, candidate, report, js_report if js_content else None)
+        properties(repo, pr, candidate, report, js_report if lcov else None)
+        report.write_bytes(xml)
+        if lcov:
+            js_report.write_bytes(lcov)
         os.replace(repo, directory)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
