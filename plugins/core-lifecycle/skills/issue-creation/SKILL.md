@@ -50,6 +50,8 @@ case "${RC_ENT%% *}" in
   *) echo "FATAL: the default-branch .claude/repo-config.json is not a regular file" >&2; return 1 2>/dev/null || exit 1 ;;
 esac
 DEFAULT_BRANCH="${RC_REF#refs/remotes/origin/}"
+RC_FILE="$(mktemp)"   # rc_get now reads the default branch's config
+if [ -n "$RC_TRUSTED_CFG" ]; then printf '%s' "$RC_TRUSTED_CFG" > "$RC_FILE"; else rm -f "$RC_FILE"; fi   # absent config: rc_get's [ -f ] guard returns the defaults
 ```
 
 Three rules make this skill work in ANY repo:
@@ -132,6 +134,8 @@ case "${RC_ENT%% *}" in
   *) echo "FATAL: the default-branch .claude/repo-config.json is not a regular file" >&2; return 1 2>/dev/null || exit 1 ;;
 esac
 DEFAULT_BRANCH="${RC_REF#refs/remotes/origin/}"
+RC_FILE="$(mktemp)"   # rc_get now reads the default branch's config
+if [ -n "$RC_TRUSTED_CFG" ]; then printf '%s' "$RC_TRUSTED_CFG" > "$RC_FILE"; else rm -f "$RC_FILE"; fi   # absent config: rc_get's [ -f ] guard returns the defaults
 OWNER_REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
 OWNER=${OWNER_REPO%%/*}; REPO=${OWNER_REPO#*/}
 gh label list --limit 300 --json name,description > /tmp/issue-creation-labels.json
@@ -661,6 +665,8 @@ case "${RC_ENT%% *}" in
   *) echo "FATAL: the default-branch .claude/repo-config.json is not a regular file" >&2; return 1 2>/dev/null || exit 1 ;;
 esac
 DEFAULT_BRANCH="${RC_REF#refs/remotes/origin/}"
+RC_FILE="$(mktemp)"   # rc_get now reads the default branch's config
+if [ -n "$RC_TRUSTED_CFG" ]; then printf '%s' "$RC_TRUSTED_CFG" > "$RC_FILE"; else rm -f "$RC_FILE"; fi   # absent config: rc_get's [ -f ] guard returns the defaults
 if rc_has '.project'; then
   PROJ_ID=$(rc_get '.project.id')
   PRIORITY_FIELD=$(rc_get '.project.fields.priority.id')

@@ -26,7 +26,7 @@ COMMAND=$(printf '%s' "$INPUT" | jq -er '.tool_input.command // ""' 2>/dev/null)
     exit 2
 }
 
-[ -z "$COMMAND" ] && exit 0
+[[ -z "$COMMAND" ]] && exit 0
 
 # Scoped bypass for `git branch -D` invoked through the env-var prefix.
 # The detection is STRING-BASED: we inspect the command text for the literal
@@ -84,7 +84,7 @@ INNER=$(printf '%s' "$COMMAND" | perl -0777 -ne 'while (/(?:\b(?:sh|bash|zsh)(?:
     echo "BLOCKED: perl failed — destructive-commands hook cannot evaluate command" >&2
     exit 2
 }
-[ -n "$INNER" ] && SCAN="$SCAN; $(printf '%s' "$INNER" | tr '\n' ';')"
+[[ -n "$INNER" ]] && SCAN="$SCAN; $(printf '%s' "$INNER" | tr '\n' ';')"
 # Command position: start, after ; & | ( { ! or a backtick, then any VAR=value
 # assignments and wrapper words (then/do/else, sudo, env, time, nohup, command,
 # exec, xargs and their flags) that run the next word as the command.

@@ -33,7 +33,7 @@ set -eu
 # reached by a human testing the hook by hand -- who then gets the full block,
 # which is the useful thing to see.
 SOURCE=""
-if [ ! -t 0 ] && command -v jq >/dev/null 2>&1; then
+if [[ ! -t 0 ]] && command -v jq >/dev/null 2>&1; then
   INPUT=$(cat 2>/dev/null || true)
   SOURCE=$(printf '%s' "$INPUT" | jq -r '.source // ""' 2>/dev/null || true)
 fi
@@ -53,6 +53,7 @@ Your completion post is still owed at the end.
 EOF
     exit
     ;;
+  *) ;;
 esac
 
 cat <<'EOF'
