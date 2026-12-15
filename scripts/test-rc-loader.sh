@@ -63,7 +63,7 @@ out="$(run "$r" absent)"; rc=$?
 # (Record the path in the call: BSD mktemp ignores TMPDIR, so a TMPDIR scan proves nothing.)
 r="$(mkrepo cleanup file)"
 out="$(cd "$r" && PATH="$WORK/bin:$PATH" bash -c \
-  'source "$0" || exit 1; [ -s "$RC_FILE" ] && printf "READABLE %s" "$RC_FILE"' "$WORK/loader.sh" 2>"$WORK/err")"; rc=$?
+  'source "$0" || exit 1; [[ -s "$RC_FILE" ]] && printf "READABLE %s" "$RC_FILE"' "$WORK/loader.sh" 2>"$WORK/err")"; rc=$?
 tmpf="${out#READABLE }"
 [[ $rc -eq 0 && "$out" == READABLE\ /* && ! -e "$tmpf" ]] && ok "temp config readable in the call, removed on exit" || bad "temp cleanup" "rc=$rc out=[$out]"
 
