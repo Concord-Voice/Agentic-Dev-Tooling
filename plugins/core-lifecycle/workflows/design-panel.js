@@ -40,9 +40,7 @@ if (typeof a === 'string') {
 // array falls through to the "args.brief is required" throw below — reproducing
 // the exact misleading-error class this normalization exists to remove.
 if (a === null || Array.isArray(a) || typeof a !== 'object') {
-  let got = typeof a
-  if (a === null) got = 'null'
-  else if (Array.isArray(a)) got = 'array'
+  const got = a === null ? 'null' : Array.isArray(a) ? 'array' : typeof a
   throw new Error(`design-panel: args must be an object (or its JSON string) — got ${got}`)
 }
 
@@ -95,17 +93,17 @@ if (BACKEND) {
   )
 }
 if (FRONTEND) {
-  thunks.push(
-    () =>
-      agent(
-        `Produce the UI spec (visual + interactive layer) for the change below. Flag genuine tensions with the UX position as [PANEL: …].\n\n${panelBrief}`,
-        { agentType: 'ui-designer', label: 'ui-designer', phase: 'Panel' },
-      ).then((r) => ({ key: 'uiSpec', value: r })),
-    () =>
-      agent(
-        `Produce the UX spec (journey, IA, flows, copy) for the change below. Flag genuine tensions with the UI position as [PANEL: …].\n\n${panelBrief}`,
-        { agentType: 'ux-designer', label: 'ux-designer', phase: 'Panel' },
-      ).then((r) => ({ key: 'uxSpec', value: r })),
+  thunks.push(() =>
+    agent(
+      `Produce the UI spec (visual + interactive layer) for the change below. Flag genuine tensions with the UX position as [PANEL: …].\n\n${panelBrief}`,
+      { agentType: 'ui-designer', label: 'ui-designer', phase: 'Panel' },
+    ).then((r) => ({ key: 'uiSpec', value: r })),
+  )
+  thunks.push(() =>
+    agent(
+      `Produce the UX spec (journey, IA, flows, copy) for the change below. Flag genuine tensions with the UI position as [PANEL: …].\n\n${panelBrief}`,
+      { agentType: 'ux-designer', label: 'ux-designer', phase: 'Panel' },
+    ).then((r) => ({ key: 'uxSpec', value: r })),
   )
 }
 
