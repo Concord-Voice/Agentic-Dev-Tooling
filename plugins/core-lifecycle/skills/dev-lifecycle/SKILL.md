@@ -2117,12 +2117,12 @@ Before presenting the merge prompt, run the gate. It is a script, not a judgment
 # Run the config loader block (top of this skill) first, in this same Bash call.
 GATE_REF="$RC_REF"   # from the config loader block above; run that block first in this call
 case "$GATE_REF" in refs/remotes/origin/?*) GATE_SH="$(git show "$GATE_REF:.claude/skills/enhanced-pr-review/check-review-dispositions.sh")" ;; *) GATE_SH= ;; esac
-if [ -n "$GATE_SH" ]; then bash -c "$GATE_SH" check-review-dispositions "$PR_NUMBER"; else echo "UNKNOWN: no gate script on $GATE_REF" >&2; (exit 3); fi   # the PR, not issue $0
+if [ -n "$GATE_SH" ]; then CV_COMPANION_OPEN_OK=0 bash -c "$GATE_SH" check-review-dispositions "$PR_NUMBER"; else echo "UNKNOWN: no gate script on $GATE_REF" >&2; (exit 3); fi   # the PR, not issue $0
 ```
 
 Branch on the exit code — and on nothing else:
 
-- **Exit 0** → every qualifying inline thread carries a decision, no thread is `deferred`, every `companion` disposition names a merged PR (this run leaves `CV_COMPANION_OPEN_OK` unset, so an open companion blocks until it merges), and the Phase 3.5 reconciliation post accounts for every bot or rostered machine reviewer that spoke. Proceed to Step 9.1.5.
+- **Exit 0** → every qualifying inline thread carries a decision, no thread is `deferred`, every `companion` disposition names a merged PR (this run sets `CV_COMPANION_OPEN_OK=0`, so an open companion blocks until it merges even if the shell exported 1), and the Phase 3.5 reconciliation post accounts for every bot or rostered machine reviewer that spoke. Proceed to Step 9.1.5.
 - **Exit 1** → the blocking list is printed, one line per gap. Threads carrying a disposition but never marked resolved are batch-resolvable per [`/enhanced-pr-review` Step 4.3](../enhanced-pr-review/SKILL.md) (which uses the same script); everything else needs a decision recorded. Do NOT proceed to Step 9.2. The developer re-invokes `/dev-lifecycle $0` after addressing.
 - **Exit 2** → the check could not be made. This is **UNKNOWN, not clean** — a rate-limited or auth-failed lookup returns no violations, and reading that as a pass is the exact failure the fail-closed exit exists to prevent. Re-run before merging.
 - **Any other exit code** (3 when no gate script could be read from the default branch, 126/127, a crash) → UNKNOWN, never clean. Do NOT proceed to Step 9.2.

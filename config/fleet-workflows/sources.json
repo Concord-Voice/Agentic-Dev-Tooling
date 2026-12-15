@@ -12,7 +12,7 @@
     "sha256": "ea2ab9aa17d0977815f226553cfb74dd9dda389aa4f895461dee795e900bcf32"
   },
   "dev-lifecycle/SKILL.md": {
-    "sha256": "2d5ec8f5871d4ae352555c429534c009be124dc3ca81d8ab706866c38735e5e0",
+    "sha256": "7ee78d2149d9b0284a3cad8aac643b7debbfd9901949003cb13209adf06df01b",
     "edits": [
       [55, 72, "> source \"${FLEET_SKILLS:?}/_shared/repo-config.sh\" && fleet_load_config \"$RC_OID\" || { echo \"Unknown default-branch configuration\" >&2; return 1 2>/dev/null || exit 1; }"],
       [74, 75, "# The verified configuration is already bound in memory."],
@@ -49,12 +49,12 @@
       [2032, 2035, "   source \"${FLEET_SKILLS:?}/_shared/repo-config.sh\" && CV_COMPANION_OPEN_OK=1 fleet_check_dispositions \"<PR>\" \"${FLEET_TARGET_REPO:?}\""],
       [2040, 2040, "Apply routine fixes with the owning producer. Cross-boundary, sensitive, or twice-failed changes return to the maintainer."],
       [2098, 2098, "Consult the [fleet catalog](../_shared/dispatchable-skills.md) for this stage and record required, completed and held coverage."],
-      [2117, 2120, "source \"${FLEET_SKILLS:?}/_shared/repo-config.sh\" && fleet_check_dispositions \"$PR_NUMBER\" \"${FLEET_TARGET_REPO:?}\""],
+      [2117, 2120, "source \"${FLEET_SKILLS:?}/_shared/repo-config.sh\" && CV_COMPANION_OPEN_OK=0 fleet_check_dispositions \"$PR_NUMBER\" \"${FLEET_TARGET_REPO:?}\""],
       [2257, 2257, "Consult the [fleet catalog](../_shared/dispatchable-skills.md) for this stage and record required, completed and held coverage."]
     ]
   },
   "enhanced-pr-review/SKILL.md": {
-    "sha256": "53bfee98f1f8ac3bfde826db1e69534aa3798fde2ed8af44e1a39fac24513dc4",
+    "sha256": "9966e66053807f4237b35244045d3ed5dd957d092b2b28b8ce1e4e6085272b59",
     "edits": [
       [3, 3, "description: Reconcile bot and independent defensive reviews, quality signals and thread dispositions on the current PR head."],
       [32, 33, "> Dispatch the reviewers in the [fleet review table](../_shared/pr-review-agent-dispatch.md) natively. Record unmet coverage for the maintainer."],
@@ -69,7 +69,7 @@
       [604, 604, "| 3 | <finding> | security-reviewer | PR thread | Accepted | fixed in commit |"],
       [613, 613, "Write reviewer names bare when posting authorized GitHub messages."],
       [643, 646, "source \"${FLEET_SKILLS:?}/_shared/repo-config.sh\" && CV_COMPANION_OPEN_OK=1 fleet_check_dispositions \"$0\" \"${FLEET_TARGET_REPO:?}\""],
-      [664, 667, "source \"${FLEET_SKILLS:?}/_shared/repo-config.sh\" && fleet_check_dispositions \"$0\" \"${FLEET_TARGET_REPO:?}\""],
+      [664, 667, "source \"${FLEET_SKILLS:?}/_shared/repo-config.sh\" && CV_COMPANION_OPEN_OK=0 fleet_check_dispositions \"$0\" \"${FLEET_TARGET_REPO:?}\""],
       [853, 853, "1. No open BLOCK-severity findings from any required reviewer or release signal."],
       [897, 897, "| Reviewers from the fleet table | status | exact head and actual coverage |"],
       [977, 977, "- Uses the fleet specialist table and records the actual coverage."]
