@@ -13,6 +13,6 @@ The raw API endpoint `POST /repos/{owner}/{repo}/actions/workflows/{file_or_id}/
 
 **How to apply:**
 - For any workflow that needs `workflow_dispatch`: the workflow file must land on the default branch first. Only then can it be dispatched (optionally pointing `ref` at another branch).
-- For one-shot tools: consider landing the file on `main` temporarily (even via admin bypass if branch protection blocks it), running the dispatch, then removing it in a follow-up commit. Net-zero on `main`'s permanent history.
+- For one-shot tools: consider landing the file on `main` temporarily through a normal PR (an admin bypass needs the developer's explicit authorization for that PR — see `branch-protection-discipline`), running the dispatch, then removing it in a second commit. Net-zero on `main`'s permanent history.
 - For ongoing dispatchable workflows: include them in a normal PR that merges to `main`.
 - The constraint applies to all `workflow_dispatch` attempts, including `gh api` calls and third-party CI orchestration tools.

@@ -11,7 +11,7 @@ After marking a PR Ready for Review, do NOT immediately run a final review recon
 
 **How to apply:**
 
-1. **Bot reviews only come AFTER marking Ready** — never wait for reviews while the PR is still in draft. Marking Ready is the trigger.
+1. **Know each bot's trigger.** Some bots review drafts and some wait for Ready; marking Ready is the trigger only for the latter. Count draft-time reviews that already arrived.
 2. **Identify the expected bot set for THIS PR.** Build a list based on currently-active bots and PR characteristics. For each expected bot, know: (a) the CI check name it posts, and (b) whether it also posts a conversation comment.
 3. **Wait signals (in order of strength):**
    - CI check is `pending` / `in_progress` → bot is reviewing; wait

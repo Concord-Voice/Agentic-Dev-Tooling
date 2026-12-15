@@ -7,7 +7,7 @@ metadata:
 
 When providing shell commands for the user to copy-paste, every path inside the command must be plain text — even inside a fenced code block. Do NOT include markdown-link syntax like `[file.sh](http://file.sh)` in the command itself.
 
-**Why:** Twice in one session, I provided `chmod +x .claude/hooks/protect-sensitive.sh` in a way that the chat renderer auto-converted to `chmod +x .claude/hooks/[protect-sensitive.sh](http://protect-sensitive.sh)`. When the user copy-pasted into zsh, zsh interpreted `(http:...)` as the `:h` filename modifier and threw `unknown file attribute: h`. The user had to retype each command manually. This is friction caused entirely by my output formatting decision.
+**Why:** A chat renderer can auto-link a path such as `protect-sensitive.sh` into `[protect-sensitive.sh](http://protect-sensitive.sh)`. Pasted into zsh, `(http:...)` reads as the `:h` filename modifier and fails with `unknown file attribute: h`, so the user has to retype the command.
 
 **How to apply:**
 - Inside a `bash` or `shell` fenced code block, write paths as bare strings: `chmod +x .claude/hooks/protect-sensitive.sh`
