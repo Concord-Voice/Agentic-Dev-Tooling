@@ -51,7 +51,7 @@ def issue_record(url, query):
 def inspect(url):
     issue = issue_record(url, META)
     dbid = issue["fullDatabaseId"]
-    if not isinstance(dbid, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", dbid):
+    if not isinstance(dbid, str) or not re.fullmatch(r"[1-9]\d{0,19}", dbid, re.ASCII):
         raise Pending("invalid issue database ID")
     parent = issue["parent"]
     if parent is not None:
