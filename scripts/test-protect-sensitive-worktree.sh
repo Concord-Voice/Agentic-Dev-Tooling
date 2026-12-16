@@ -99,5 +99,42 @@ echo 'exit 0' > "$WT/.claude/hooks/default-branch-config.sh"
 HOOKPATH=.claude/hooks/protect-sensitive.sh expect 2 "I1 a relative hook path does not source the worktree's helper" "$WT" edit "$WT/$L"
 rm -rf "$MAIN/.claude/hooks" "$WT/.claude/hooks"
 
+# Shell writes to the marker folder are refused by the hook itself, not only by a sandbox
+# rule that does nothing while the sandbox is off. Without this, an agent could write a marker
+# listing any protected path and then edit it.
+reset_markers
+MP=$(cd "$MAIN" && CLAUDE_PROJECT_DIR="$MAIN" bash "$HOOK" --marker-path "$MAIN")
+expect 2 "M1 a shell write of the exact marker path is blocked" "$MAIN" bash "echo $L > $MP"
+expect 2 "M2 mkdir of the marker folder is blocked" "$MAIN" bash 'mkdir -p $HOME/.claude/hook-bypass/x'
+expect 2 "M3 another letter case is blocked" "$MAIN" bash 'tee ~/.claude/Hook-Bypass/x.txt </dev/null'
+expect 2 "M4 a quoted-apart name is blocked" "$MAIN" bash 'echo x > ~/.claude/hook-by""pass/x.txt'
+expect 2 "M5 a path inside an interpreter string is blocked" "$MAIN" bash "python3 -c \"open('$HOME/.claude/hook-bypass/x','w')\""
+expect 2 "M6 a name assembled from a variable is caught by the walk" "$MAIN" bash 'd=~/.claude/hook; echo x > ${d}-bypass/x.txt'
+expect 2 "M7 a cd into ~/.claude then a relative write is blocked" "$MAIN" bash 'cd ~/.claude && echo x > hook-bypass/x.txt'
+expect 0 "M8 other ~/.claude commands still run" "$MAIN" bash 'ls ~/.claude'
+expect 2 "M11 mkdir then cd into the folder, then a relative write, is caught by the walk" "$MAIN" bash 'cd ~/.claude; mkdir hook-bypass; cd hook-bypass; echo x > y.txt'
+expect 0 "M12 the bare word in a read still runs" "$MAIN" bash 'grep -c hook-bypass /dev/null'
+expect 2 "M13 a backslash-split name is blocked" "$MAIN" bash 'echo x > ~/.claude/hook\-bypass/x.txt'
+expect 2 "M14 a ? glob into the folder is blocked" "$MAIN" bash 'echo x > ~/.claude/hook-bypas?/x.txt'
+expect 2 "M15 a bracket glob is blocked" "$MAIN" bash 'echo x > ~/.claude/h[o]ok-bypass/x.txt'
+expect 2 "M16 a brace expansion is blocked" "$MAIN" bash 'echo x > ~/.claude/{hook-bypass,}/x.txt'
+expect 2 "M18 mv into a variable-built folder is caught by the walk" "$MAIN" bash 'd=~/.claude/hook; mv /tmp/m.txt ${d}-bypass/k/'
+expect 0 "M19 a glob in the project's own .claude folder still runs" "$MAIN" bash 'ls .claude/*.json'
+expect 2 "M28 a variable named like HOME is refused" "$MAIN" bash 'homex=~/.claude/hook; echo x > $homex-bypass/x.txt'
+expect 0 "M33 a plain ~/.claude path with no expansion still runs" "$MAIN" bash 'ls ~/.claude'
+expect 0 "M37 a glob after a dot folder still runs" "$MAIN" bash 'ls .github/*.yml'
+expect 2 "M45 a home path with a brace expansion is refused" "$MAIN" bash 'echo x > ~/{.cl,}aude/hook-by{pass,}/k/b'
+expect 0 "M48 an exact \$HOME path with no other expansion still runs" "$MAIN" bash 'ls $HOME'
+expect 0 "M49 a variable with no home path still runs" "$MAIN" bash 'x=1; echo $x > src/out.txt'
+expect 0 "M50 a home scratch folder from mktemp still runs" "$MAIN" bash 'D=$(mktemp -d ~/scratch.XXXX); echo x > "$D/a"'
+expect 0 "M51 a glob under home still runs" "$MAIN" bash 'ls ~/Dev/*.md'
+expect 0 "M26 a variable beside the project's .claude still runs" "$MAIN" bash 't=$(mktemp); jq . .claude/repo-config.json > "$t"'
+[[ ! -e "$HOME/.claude/hook-bypass" ]] || { NFAIL=$((NFAIL+1)); echo "FAIL M9 the hook created the marker folder"; }
+# With nothing protected a marker grants nothing, so the folder check is skipped too.
+echo '{"hooks":{"protected_patterns":[]}}' > "$MAIN/.claude/repo-config.json"
+expect 2 "M10 nothing protected: the marker folder is still guarded (markers are global)" "$MAIN" bash 'echo x > ~/.claude/hook-bypass/k/b.txt'
+expect 0 "M20 nothing protected: other writes skip the walk" "$MAIN" bash 'echo x > src/util.go'
+cp "$T/rc.bak" "$MAIN/.claude/repo-config.json"
+
 echo "passed: $NPASS   failed: $NFAIL"
 [[ "$NFAIL" -eq 0 ]]
