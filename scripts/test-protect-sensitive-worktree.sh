@@ -136,6 +136,20 @@ expect 2 "M34 a glob inside the .claude name is refused" "$MAIN" bash 'echo x > 
 expect 2 "M35 cd home, then a glob inside the dot name, is refused" "$MAIN" bash 'cd ~; echo x > .c*/h*/k/b.txt'
 expect 2 "M36 dotglob with a plain glob is refused" "$MAIN" bash 'shopt -s dotglob; echo x > ~/*laude/h*/k/b.txt'
 expect 0 "M37 a glob after a dot folder still runs" "$MAIN" bash 'ls .github/*.yml'
+expect 2 "M39 git -C home, then a built name, is refused" "$MAIN" bash 'git -C ~ status; echo x > .claude/$(printf hook)-bypass/x'
+expect 2 "M40 env --chdir is refused" "$MAIN" bash 'env --chdir ~ sh -c "echo x > .claude/\$(printf hook)-bypass/x"'
+expect 2 "M41 find -execdir is refused" "$MAIN" bash 'find ~ -maxdepth 0 -execdir sh -c "echo x > .claude/\$(printf hook)-bypass/x" \;'
+ln -s "$HOME" "$T/homelink"
+expect 2 "M42 running from a link to home is refused" "$T/homelink" bash 'echo x > .claude/$(printf hook)-bypass/x'
+mv "$MAIN/.claude" "$T/mainclaude"; ln -s "$HOME/.claude" "$MAIN/.claude"
+expect 2 "M43 a project .claude that links to ~/.claude is refused" "$MAIN" bash 'echo x > .claude/$(printf hook)-bypass/x'
+rm "$MAIN/.claude"; mv "$T/mainclaude" "$MAIN/.claude"
+expect 2 "M44 GLOBIGNORE with a glob is refused" "$MAIN" bash 'GLOBIGNORE=x; echo x > ~/*laude/h*/k/b.txt'
+expect 2 "M45 a home path with a brace expansion is refused" "$MAIN" bash 'echo x > ~/{.cl,}aude/hook-by{pass,}/k/b'
+expect 2 "M46 a home path with a built dot name is refused" "$MAIN" bash 'echo x > ~/$(printf .c)laude/x'
+expect 2 "M47 \$HOME with another expansion is refused" "$MAIN" bash 'echo x > $HOME/$(printf .claude)/x'
+expect 0 "M48 an exact \$HOME path with no other expansion still runs" "$MAIN" bash 'ls $HOME'
+expect 0 "M49 a variable with no home path still runs" "$MAIN" bash 'x=1; echo $x > src/out.txt'
 echo '{"hooks":{"protected_patterns":[]}}' > "$MAIN/.claude/repo-config.json"
 expect 2 "M38 nothing protected: a glob inside the .claude name is still refused" "$MAIN" bash 'echo x > ~/.c*/h*/k/b.txt'
 cp "$T/rc.bak" "$MAIN/.claude/repo-config.json"
