@@ -118,48 +118,22 @@ expect 2 "M13 a backslash-split name is blocked" "$MAIN" bash 'echo x > ~/.claud
 expect 2 "M14 a ? glob into the folder is blocked" "$MAIN" bash 'echo x > ~/.claude/hook-bypas?/x.txt'
 expect 2 "M15 a bracket glob is blocked" "$MAIN" bash 'echo x > ~/.claude/h[o]ok-bypass/x.txt'
 expect 2 "M16 a brace expansion is blocked" "$MAIN" bash 'echo x > ~/.claude/{hook-bypass,}/x.txt'
-expect 2 "M17 a * glob under the home .claude folder is blocked" "$MAIN" bash 'cp /tmp/m.txt $HOME/.claude/h*/k/m.txt'
 expect 2 "M18 mv into a variable-built folder is caught by the walk" "$MAIN" bash 'd=~/.claude/hook; mv /tmp/m.txt ${d}-bypass/k/'
 expect 0 "M19 a glob in the project's own .claude folder still runs" "$MAIN" bash 'ls .claude/*.json'
-expect 2 "M21 ANSI-C quoting is blocked" "$MAIN" bash "echo x > ~/.claude/\$'\\x68ook-bypass'/x.txt"
-expect 2 "M22 a command substitution is blocked" "$MAIN" bash 'echo x > ~/.claude/$(printf hook)-bypass/x.txt'
-expect 2 "M23 a backtick substitution is blocked" "$MAIN" bash 'echo x > ~/.claude/`printf hook`-bypass/x.txt'
-expect 2 "M24 cd home, then a built name under .claude, is blocked" "$MAIN" bash 'cd ~; echo x > .claude/$(printf hook)-bypass/x.txt'
-expect 2 "M25 \$HOME/.claude with any expansion is refused" "$MAIN" bash 'ls ${HOME}/.claude/settings.json'
 expect 2 "M28 a variable named like HOME is refused" "$MAIN" bash 'homex=~/.claude/hook; echo x > $homex-bypass/x.txt'
-expect 2 "M29 cd with an option, then a built name, is refused" "$MAIN" bash 'cd -P ~ && echo x > .claude/$(printf hook)-bypass/x.txt'
-expect 2 "M30 pushd, then a built name, is refused" "$MAIN" bash 'pushd ~ >/dev/null; echo x > .claude/`printf hook`-bypass/x.txt'
-expect 2 "M31 an odd home spelling with an expansion is refused" "$MAIN" bash 'echo x > ~//./.claude/$(printf hook)-bypass/x.txt'
-expect 2 "M32 a relative .claude run from the home folder is refused" "$HOME" bash 'echo x > .claude/$(printf hook)-bypass/x.txt'
 expect 0 "M33 a plain ~/.claude path with no expansion still runs" "$MAIN" bash 'ls ~/.claude'
-expect 2 "M34 a glob inside the .claude name is refused" "$MAIN" bash 'echo x > ~/.c*/h*/k/b.txt'
-expect 2 "M35 cd home, then a glob inside the dot name, is refused" "$MAIN" bash 'cd ~; echo x > .c*/h*/k/b.txt'
-expect 2 "M36 dotglob with a plain glob is refused" "$MAIN" bash 'shopt -s dotglob; echo x > ~/*laude/h*/k/b.txt'
 expect 0 "M37 a glob after a dot folder still runs" "$MAIN" bash 'ls .github/*.yml'
-expect 2 "M39 git -C home, then a built name, is refused" "$MAIN" bash 'git -C ~ status; echo x > .claude/$(printf hook)-bypass/x'
-expect 2 "M40 env --chdir is refused" "$MAIN" bash 'env --chdir ~ sh -c "echo x > .claude/\$(printf hook)-bypass/x"'
-expect 2 "M41 find -execdir is refused" "$MAIN" bash 'find ~ -maxdepth 0 -execdir sh -c "echo x > .claude/\$(printf hook)-bypass/x" \;'
-ln -s "$HOME" "$T/homelink"
-expect 2 "M42 running from a link to home is refused" "$T/homelink" bash 'echo x > .claude/$(printf hook)-bypass/x'
-mv "$MAIN/.claude" "$T/mainclaude"; ln -s "$HOME/.claude" "$MAIN/.claude"
-expect 2 "M43 a project .claude that links to ~/.claude is refused" "$MAIN" bash 'echo x > .claude/$(printf hook)-bypass/x'
-rm "$MAIN/.claude"; mv "$T/mainclaude" "$MAIN/.claude"
-expect 2 "M44 GLOBIGNORE with a glob is refused" "$MAIN" bash 'GLOBIGNORE=x; echo x > ~/*laude/h*/k/b.txt'
 expect 2 "M45 a home path with a brace expansion is refused" "$MAIN" bash 'echo x > ~/{.cl,}aude/hook-by{pass,}/k/b'
-expect 2 "M46 a home path with a built dot name is refused" "$MAIN" bash 'echo x > ~/$(printf .c)laude/x'
-expect 2 "M47 \$HOME with another expansion is refused" "$MAIN" bash 'echo x > $HOME/$(printf .claude)/x'
 expect 0 "M48 an exact \$HOME path with no other expansion still runs" "$MAIN" bash 'ls $HOME'
 expect 0 "M49 a variable with no home path still runs" "$MAIN" bash 'x=1; echo $x > src/out.txt'
-echo '{"hooks":{"protected_patterns":[]}}' > "$MAIN/.claude/repo-config.json"
-expect 2 "M38 nothing protected: a glob inside the .claude name is still refused" "$MAIN" bash 'echo x > ~/.c*/h*/k/b.txt'
-cp "$T/rc.bak" "$MAIN/.claude/repo-config.json"
+expect 0 "M50 a home scratch folder from mktemp still runs" "$MAIN" bash 'D=$(mktemp -d ~/scratch.XXXX); echo x > "$D/a"'
+expect 0 "M51 a glob under home still runs" "$MAIN" bash 'ls ~/Dev/*.md'
 expect 0 "M26 a variable beside the project's .claude still runs" "$MAIN" bash 't=$(mktemp); jq . .claude/repo-config.json > "$t"'
 [[ ! -e "$HOME/.claude/hook-bypass" ]] || { NFAIL=$((NFAIL+1)); echo "FAIL M9 the hook created the marker folder"; }
 # With nothing protected a marker grants nothing, so the folder check is skipped too.
 echo '{"hooks":{"protected_patterns":[]}}' > "$MAIN/.claude/repo-config.json"
 expect 2 "M10 nothing protected: the marker folder is still guarded (markers are global)" "$MAIN" bash 'echo x > ~/.claude/hook-bypass/k/b.txt'
 expect 0 "M20 nothing protected: other writes skip the walk" "$MAIN" bash 'echo x > src/util.go'
-expect 2 "M27 nothing protected: a variable-built name is still blocked" "$MAIN" bash 'd=~/.claude/hook; echo x > ${d}-bypass/k/b.txt'
 cp "$T/rc.bak" "$MAIN/.claude/repo-config.json"
 
 echo "passed: $NPASS   failed: $NFAIL"

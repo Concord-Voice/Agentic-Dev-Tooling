@@ -293,56 +293,20 @@ fi
 # MARKER FOLDER. A marker lets a listed path skip every protected pattern, so a shell write
 # into ~/.claude/hook-bypass/ would let an agent authorize itself. The folder is global and
 # its markers are keyed by repository, so this text check runs in EVERY repository, before the
-# no-patterns exit: a repo with no patterns could otherwise write another repo's marker. The
-# sandbox's denyWrite does not cover this, because the sandbox is off unless enabled.
-# The text is read with quotes, backslashes and the glob/brace characters []{} removed, in
-# lower case. Refused: a path into the folder (`/hook-bypass`, `hook-bypass/`, any separator
-# or none), and any command that names `.claude` together with an expansion that could build
-# a name the text does not show (a `*` or `?` glob, any `$`, a backtick), unless every `.claude`
-# in it is a plain relative project path, nothing in the command may run elsewhere (cd,
-# pushd, popd, --chdir, -execdir, eval, any -C or -c option), it does not run from the home
-# folder or inside ~/.claude, and the project's .claude is not a link into ~/.claude (all
-# compared as physical paths, in lower case). And any command that names a home path (~,
-# $HOME, /Users/..., /home/..., /root) together with any expansion is refused outright, as is
-# dotglob, globdots or GLOBIGNORE with a glob. Guessing which spellings mean the home folder ($HOME, ~, //, /./, cd -P ~)
-# kept leaking, so only the plainly local form is exempt. Also refused: a dot-named path
-# component that holds a glob or expansion (`~/.c*`), and dotglob with any glob. The bare word passes, so
-# `grep hook-bypass README.md` still runs. Where patterns exist, a built-in pattern (after the
-# exit) also lets the write walk catch a name assembled from a variable or reached by `cd`.
-# ponytail: a denylist; an encoded path that never names .claude (base64, a file's contents)
-# still gets through. It stops accidental and casual writes, not a determined adversary.
+# no-patterns exit. The sandbox's denyWrite does not cover this, because the sandbox is off
+# unless enabled. Refused: a command whose text names a path into the folder (`/hook-bypass`
+# or `hook-bypass/`, read in lower case with quotes, backslashes and []{} removed). The bare
+# word passes, so `grep hook-bypass README.md` still runs. Where patterns exist, a built-in
+# pattern (after the exit) also lets the write walk catch a name assembled from a variable or
+# reached by `cd`.
+# ponytail: a light guard against mistakes, kept deliberately simple (owner decision
+# 2026-12-16: no more hoops). A path built on purpose (a glob, $(...), an encoded string)
+# still gets through; widening this into a full shell parser was tried and rejected.
 if [[ -n "$COMMAND" ]]; then
   mk_strip=$'\\\\"\'[]{}'  # tr reads \\ as one backslash; then both quotes, [ ] { }
   mk_cmd=$(printf '%s' "$COMMAND" | tr -d "$mk_strip" | tr '[:upper:]' '[:lower:]')
-  # A home path named together with ANY expansion (glob, $, backtick, brace, bracket) is
-  # refused, read from the raw lower-case text so a brace or ANSI-C quote counts. Only an exact
-  # $HOME or ${HOME} is not itself an expansion here.
-  mk_raw=$(printf '%s' "$COMMAND" | tr '[:upper:]' '[:lower:]')
-  mk_homeref='(^|[^a-z0-9_.~-])(~|/users/|/home/|/root|/var/root)|\$\{?home\}?([^a-z0-9_]|$)'
-  mk_rawdyn=$(printf '%s' "$mk_raw" | sed -E 's/\$\{?home\}?([^a-z0-9_]|$)/\1/g')
-  # Every plainly relative `.claude` (at a word start, optionally after ./) removed; what is
-  # left names some other .claude folder.
-  mk_far=$(printf '%s' "$mk_cmd" | sed -E 's#(^|[[:space:];&|(<>=])(\./)*\.claude#\1#g')
-  # Anything that may run the rest somewhere else: cd words, -execdir, --chdir, any -C or -c
-  # option (git -C, make -C, tar -C, env -C, bash -c, python -c; the text is lower case), eval.
-  mk_cd='(^|[^a-z0-9_])(cd|pushd|popd|chdir|execdir|eval)([^a-z0-9_]|$)|[[:space:]]-c([[:space:]=]|$)'
-  # Physical folders, compared in lower case: the call's directory, home and its .claude, and
-  # the project's .claude when it is a link to that folder.
-  mk_low() { tr '[:upper:]' '[:lower:]'; }
-  mk_rpwd=$(/bin/pwd -P 2>/dev/null | mk_low)
-  mk_rhome=$(cd -P -- "${HOME%/}" 2>/dev/null && /bin/pwd -P | mk_low)
-  mk_rproj=$( [[ -d .claude ]] && cd -P -- .claude 2>/dev/null && /bin/pwd -P | mk_low)
-  # A dot-named path component built by a glob or expansion (`~/.c*`, `.$x`) can reach
-  # .claude without the text naming it; so can dotglob, which lets a plain glob match dot names.
-  mk_dotdyn='(^|[/[:space:];&|(<>=])\.[^/[:space:]]*[*?$`]'
-  if [[ "$mk_cmd" =~ /hook.?bypas|hook.?bypass/ ]] || [[ "$mk_cmd" =~ $mk_dotdyn ]] \
-     || { [[ "$mk_cmd" =~ dotglob|globdots|globignore ]] && [[ "$mk_cmd" == *[*?]* ]]; } \
-     || { [[ "$mk_raw" =~ $mk_homeref ]] && [[ "$mk_rawdyn" == *[*?\$\`{[]* ]]; } \
-     || { [[ "$mk_cmd" == *.claude* ]] && [[ "$mk_cmd" == *[*?\$\`]* ]] \
-          && { [[ "$mk_far" == *.claude* ]] || [[ "$mk_cmd" =~ $mk_cd ]] \
-               || [[ -z "$mk_rhome" || "$mk_rpwd" == "$mk_rhome" || "$mk_rpwd" == "$mk_rhome"/.claude* ]] \
-               || [[ "$mk_rproj" == "$mk_rhome"/.claude* ]]; }; }; then
-    echo "BLOCKED: shell commands may not name a path into the bypass-marker folder ~/.claude/hook-bypass, or build a .claude path with a glob or expansion. Write markers yourself, in your own terminal." >&2
+  if [[ "$mk_cmd" =~ /hook.?bypas|hook.?bypass/ ]]; then
+    echo "BLOCKED: shell commands may not name a path into the bypass-marker folder ~/.claude/hook-bypass. Write markers yourself, in your own terminal." >&2
     exit 2
   fi
 fi
