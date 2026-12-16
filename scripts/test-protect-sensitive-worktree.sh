@@ -132,6 +132,13 @@ expect 2 "M30 pushd, then a built name, is refused" "$MAIN" bash 'pushd ~ >/dev/
 expect 2 "M31 an odd home spelling with an expansion is refused" "$MAIN" bash 'echo x > ~//./.claude/$(printf hook)-bypass/x.txt'
 expect 2 "M32 a relative .claude run from the home folder is refused" "$HOME" bash 'echo x > .claude/$(printf hook)-bypass/x.txt'
 expect 0 "M33 a plain ~/.claude path with no expansion still runs" "$MAIN" bash 'ls ~/.claude'
+expect 2 "M34 a glob inside the .claude name is refused" "$MAIN" bash 'echo x > ~/.c*/h*/k/b.txt'
+expect 2 "M35 cd home, then a glob inside the dot name, is refused" "$MAIN" bash 'cd ~; echo x > .c*/h*/k/b.txt'
+expect 2 "M36 dotglob with a plain glob is refused" "$MAIN" bash 'shopt -s dotglob; echo x > ~/*laude/h*/k/b.txt'
+expect 0 "M37 a glob after a dot folder still runs" "$MAIN" bash 'ls .github/*.yml'
+echo '{"hooks":{"protected_patterns":[]}}' > "$MAIN/.claude/repo-config.json"
+expect 2 "M38 nothing protected: a glob inside the .claude name is still refused" "$MAIN" bash 'echo x > ~/.c*/h*/k/b.txt'
+cp "$T/rc.bak" "$MAIN/.claude/repo-config.json"
 expect 0 "M26 a variable beside the project's .claude still runs" "$MAIN" bash 't=$(mktemp); jq . .claude/repo-config.json > "$t"'
 [[ ! -e "$HOME/.claude/hook-bypass" ]] || { NFAIL=$((NFAIL+1)); echo "FAIL M9 the hook created the marker folder"; }
 # With nothing protected a marker grants nothing, so the folder check is skipped too.

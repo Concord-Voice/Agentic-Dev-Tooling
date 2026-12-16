@@ -301,7 +301,8 @@ fi
 # a name the text does not show (a `*` or `?` glob, any `$`, a backtick), unless every `.claude`
 # in it is a plain relative project path, the command does not change directory (cd,
 # pushd, popd) and it does not run from the home folder or inside ~/.claude. Guessing which spellings mean the home folder ($HOME, ~, //, /./, cd -P ~)
-# kept leaking, so only the plainly local form is exempt. The bare word passes, so
+# kept leaking, so only the plainly local form is exempt. Also refused: a dot-named path
+# component that holds a glob or expansion (`~/.c*`), and dotglob with any glob. The bare word passes, so
 # `grep hook-bypass README.md` still runs. Where patterns exist, a built-in pattern (after the
 # exit) also lets the write walk catch a name assembled from a variable or reached by `cd`.
 # ponytail: a denylist; an encoded path that never names .claude (base64, a file's contents)
@@ -313,7 +314,11 @@ if [[ -n "$COMMAND" ]]; then
   # left names some other .claude folder.
   mk_far=$(printf '%s' "$mk_cmd" | sed -E 's#(^|[[:space:];&|(<>=])(\./)*\.claude#\1#g')
   mk_cd='(^|[^a-z0-9_-])(cd|pushd|popd)([^a-z0-9_-]|$)'
-  if [[ "$mk_cmd" =~ /hook.?bypas|hook.?bypass/ ]] \
+  # A dot-named path component built by a glob or expansion (`~/.c*`, `.$x`) can reach
+  # .claude without the text naming it; so can dotglob, which lets a plain glob match dot names.
+  mk_dotdyn='(^|[/[:space:];&|(<>=])\.[^/[:space:]]*[*?$`]'
+  if [[ "$mk_cmd" =~ /hook.?bypas|hook.?bypass/ ]] || [[ "$mk_cmd" =~ $mk_dotdyn ]] \
+     || { [[ "$mk_cmd" == *dotglob* ]] && [[ "$mk_cmd" == *[*?]* ]]; } \
      || { [[ "$mk_cmd" == *.claude* ]] && [[ "$mk_cmd" == *[*?\$\`]* ]] \
           && { [[ "$mk_far" == *.claude* ]] || [[ "$mk_cmd" =~ $mk_cd ]] \
                || [[ "$PWD" == "${HOME%/}" || "$PWD" == "${HOME%/}"/.claude* ]]; }; }; then
