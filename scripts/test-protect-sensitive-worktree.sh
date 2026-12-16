@@ -114,10 +114,18 @@ expect 2 "M7 a cd into ~/.claude then a relative write is blocked" "$MAIN" bash 
 expect 0 "M8 other ~/.claude commands still run" "$MAIN" bash 'ls ~/.claude'
 expect 2 "M11 mkdir then cd into the folder, then a relative write, is caught by the walk" "$MAIN" bash 'cd ~/.claude; mkdir hook-bypass; cd hook-bypass; echo x > y.txt'
 expect 0 "M12 the bare word in a read still runs" "$MAIN" bash 'grep -c hook-bypass /dev/null'
+expect 2 "M13 a backslash-split name is blocked" "$MAIN" bash 'echo x > ~/.claude/hook\-bypass/x.txt'
+expect 2 "M14 a ? glob into the folder is blocked" "$MAIN" bash 'echo x > ~/.claude/hook-bypas?/x.txt'
+expect 2 "M15 a bracket glob is blocked" "$MAIN" bash 'echo x > ~/.claude/h[o]ok-bypass/x.txt'
+expect 2 "M16 a brace expansion is blocked" "$MAIN" bash 'echo x > ~/.claude/{hook-bypass,}/x.txt'
+expect 2 "M17 a * glob under the home .claude folder is blocked" "$MAIN" bash 'cp /tmp/m.txt $HOME/.claude/h*/k/m.txt'
+expect 2 "M18 mv into a variable-built folder is caught by the walk" "$MAIN" bash 'd=~/.claude/hook; mv /tmp/m.txt ${d}-bypass/k/'
+expect 0 "M19 a glob in the project's own .claude folder still runs" "$MAIN" bash 'ls .claude/*.json'
 [[ ! -e "$HOME/.claude/hook-bypass" ]] || { NFAIL=$((NFAIL+1)); echo "FAIL M9 the hook created the marker folder"; }
 # With nothing protected a marker grants nothing, so the folder check is skipped too.
 echo '{"hooks":{"protected_patterns":[]}}' > "$MAIN/.claude/repo-config.json"
-expect 0 "M10 nothing protected: no marker-folder check" "$MAIN" bash 'ls ~/.claude/hook-bypass'
+expect 2 "M10 nothing protected: the marker folder is still guarded (markers are global)" "$MAIN" bash 'echo x > ~/.claude/hook-bypass/k/b.txt'
+expect 0 "M20 nothing protected: other writes skip the walk" "$MAIN" bash 'echo x > src/util.go'
 cp "$T/rc.bak" "$MAIN/.claude/repo-config.json"
 
 echo "passed: $NPASS   failed: $NFAIL"
