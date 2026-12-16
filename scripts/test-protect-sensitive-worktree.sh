@@ -99,5 +99,26 @@ echo 'exit 0' > "$WT/.claude/hooks/default-branch-config.sh"
 HOOKPATH=.claude/hooks/protect-sensitive.sh expect 2 "I1 a relative hook path does not source the worktree's helper" "$WT" edit "$WT/$L"
 rm -rf "$MAIN/.claude/hooks" "$WT/.claude/hooks"
 
+# Shell writes to the marker folder are refused by the hook itself, not only by a sandbox
+# rule that does nothing while the sandbox is off. Without this, an agent could write a marker
+# listing any protected path and then edit it.
+reset_markers
+MP=$(cd "$MAIN" && CLAUDE_PROJECT_DIR="$MAIN" bash "$HOOK" --marker-path "$MAIN")
+expect 2 "M1 a shell write of the exact marker path is blocked" "$MAIN" bash "echo $L > $MP"
+expect 2 "M2 mkdir of the marker folder is blocked" "$MAIN" bash 'mkdir -p $HOME/.claude/hook-bypass/x'
+expect 2 "M3 another letter case is blocked" "$MAIN" bash 'tee ~/.claude/Hook-Bypass/x.txt </dev/null'
+expect 2 "M4 a quoted-apart name is blocked" "$MAIN" bash 'echo x > ~/.claude/hook-by""pass/x.txt'
+expect 2 "M5 a path inside an interpreter string is blocked" "$MAIN" bash "python3 -c \"open('$HOME/.claude/hook-bypass/x','w')\""
+expect 2 "M6 a name assembled from a variable is caught by the walk" "$MAIN" bash 'd=~/.claude/hook; echo x > ${d}-bypass/x.txt'
+expect 2 "M7 a cd into ~/.claude then a relative write is blocked" "$MAIN" bash 'cd ~/.claude && echo x > hook-bypass/x.txt'
+expect 0 "M8 other ~/.claude commands still run" "$MAIN" bash 'ls ~/.claude'
+expect 2 "M11 mkdir then cd into the folder, then a relative write, is caught by the walk" "$MAIN" bash 'cd ~/.claude; mkdir hook-bypass; cd hook-bypass; echo x > y.txt'
+expect 0 "M12 the bare word in a read still runs" "$MAIN" bash 'grep -c hook-bypass /dev/null'
+[[ ! -e "$HOME/.claude/hook-bypass" ]] || { NFAIL=$((NFAIL+1)); echo "FAIL M9 the hook created the marker folder"; }
+# With nothing protected a marker grants nothing, so the folder check is skipped too.
+echo '{"hooks":{"protected_patterns":[]}}' > "$MAIN/.claude/repo-config.json"
+expect 0 "M10 nothing protected: no marker-folder check" "$MAIN" bash 'ls ~/.claude/hook-bypass'
+cp "$T/rc.bak" "$MAIN/.claude/repo-config.json"
+
 echo "passed: $NPASS   failed: $NFAIL"
 [[ "$NFAIL" -eq 0 ]]

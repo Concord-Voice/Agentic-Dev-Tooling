@@ -34,9 +34,10 @@
 # MARKERS LIVE OUTSIDE THE REPOSITORY. A marker in the checkout could arrive in a
 # pull request (committed, symlinked, or in another letter or Unicode form of the
 # name), so the hook reads only ~/.claude/hook-bypass/<repo-key>/<branch-key>.txt.
-# When protected_patterns lists `(^|/)\.claude/hook-bypass/`, the agent cannot write
-# a marker either: the developer creates it in their own terminal. Exempting the
-# marker directory would let an agent self-authorize.
+# The agent cannot write a marker either: the developer creates it in their own terminal.
+# Whenever any pattern is protected, the hook itself guards the folder against shell
+# writes (MARKER FOLDER, below); it does not rely on repo config or on the sandbox, which
+# is off unless enabled. Exempting the marker directory would let an agent self-authorize.
 #
 # KNOWN GAPS, recognised and deliberately NOT closed. Coverage was frozen after
 # 43 review rounds because each widening of this denylist created new adjacent
@@ -236,15 +237,14 @@ PROTECTED_PATTERNS=$( { [[ -f "$RC_FILE" ]] && jq -r '.hooks.protected_patterns[
   [[ -n "$RC_DEFAULT" ]] && jq -r '.hooks.protected_patterns[]? // empty' <<<"$RC_DEFAULT"; } 2>/dev/null | awk 'NF && !seen[$0]++')
 # No patterns means nothing is protected, so the exit below skips the walk instead of paying
 # for it on every Bash call. The file-tool backstop for the marker folder runs before that
-# exit; shell commands are not guarded (hooks README, "protect-sensitive.sh -- marker file";
-# threat model 4).
+# exit; shell commands are guarded after it (MARKER FOLDER).
 # File tools: the settings' Edit(~/.claude/hook-bypass/**) deny rule is the guard for the
 # marker folder. This backstop catches what a literal rule can miss: another letter case on a
 # case-insensitive disk, "..", or symlinks. The last component's link chain is followed to its
 # end, and every hop's deepest existing folder is resolved; a path component named hook-bypass
 # anywhere along the way is refused. A dangling link on the way (which the walk cannot resolve)
 # or a chain past 40 hops is refused outright. It runs before the no-patterns exit. Shell
-# commands are not parsed for markers.
+# commands are guarded after that exit (MARKER FOLDER, below).
 mk_block() {
   echo "BLOCKED: Editing the bypass-marker folder ~/.claude/hook-bypass ($1): $FILE_PATH. Write markers yourself, in your own terminal." >&2
   exit 2
@@ -292,6 +292,24 @@ if [[ -n "$FILE_PATH" ]]; then
   printf '%s' "$mk_seen" | tr '[:upper:]' '[:lower:]' | grep -qE '(^|/)hook-bypass(/|$)' && mk_block "or a path into it"
 fi
 [[ -n "$PROTECTED_PATTERNS" ]] || exit 0
+
+# MARKER FOLDER. A marker lets a listed path skip every protected pattern, so a shell write
+# into ~/.claude/hook-bypass/ would let an agent authorize itself. Only reached when some
+# pattern is protected: with none, a marker grants nothing. The sandbox's denyWrite does not
+# cover this, because the sandbox is off unless enabled. Two layers: any command whose text
+# names a path into the folder (`/hook-bypass` or `hook-bypass/`, quotes and backslashes
+# removed, any letter case) is refused, and a built-in pattern lets the walk below catch a
+# name it assembles, such as `${d}-bypass`, or reaches by `cd`. The bare word passes, so
+# `grep hook-bypass README.md` still runs.
+# ponytail: a denylist; a name built past both (h=hook b=bypass) still gets through.
+if [[ -n "$COMMAND" ]]; then
+  mk_cmd=$(printf '%s' "$COMMAND" | tr -d "\\\"'" | tr '[:upper:]' '[:lower:]')
+  if [[ "$mk_cmd" =~ /hook.?bypass|hook.?bypass/ ]]; then
+    echo "BLOCKED: shell commands may not name a path into the bypass-marker folder ~/.claude/hook-bypass. Write markers yourself, in your own terminal." >&2
+    exit 2
+  fi
+fi
+PROTECTED_PATTERNS+=$'\n''(^|/)\.[cC][lL][aA][uU][dD][eE]/[hH][oO][oO][kK].?[bB][yY][pP][aA][sS][sS](/|$)'
 
 # list_descendants <repo-relative-dir> — what a recursive delete of it would take.
 #
