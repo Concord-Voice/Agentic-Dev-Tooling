@@ -297,9 +297,11 @@ fi
 # sandbox's denyWrite does not cover this, because the sandbox is off unless enabled.
 # The text is read with quotes, backslashes and the glob/brace characters []{} removed, in
 # lower case. Refused: a path into the folder (`/hook-bypass`, `hook-bypass/`, any separator
-# or none), and any command that names the home .claude folder (or cds to home and names
-# .claude) together with an expansion that could build a name the text does not show: a
-# glob (`*`, `?`), `$(...)`, a backtick, `$'...'`, or any `$` other than $HOME. The bare word passes, so
+# or none), and any command that names `.claude` together with an expansion that could build
+# a name the text does not show (a `*` or `?` glob, any `$`, a backtick), unless every `.claude`
+# in it is a plain relative project path, the command does not change directory (cd,
+# pushd, popd) and it does not run from the home folder or inside ~/.claude. Guessing which spellings mean the home folder ($HOME, ~, //, /./, cd -P ~)
+# kept leaking, so only the plainly local form is exempt. The bare word passes, so
 # `grep hook-bypass README.md` still runs. Where patterns exist, a built-in pattern (after the
 # exit) also lets the write walk catch a name assembled from a variable or reached by `cd`.
 # ponytail: a denylist; an encoded path that never names .claude (base64, a file's contents)
@@ -307,13 +309,15 @@ fi
 if [[ -n "$COMMAND" ]]; then
   mk_strip=$'\\\\"\'[]{}'  # tr reads \\ as one backslash; then both quotes, [ ] { }
   mk_cmd=$(printf '%s' "$COMMAND" | tr -d "$mk_strip" | tr '[:upper:]' '[:lower:]')
-  mk_home='(~|home|/users/[^/[:space:]]+|/home/[^/[:space:]]+|/root)/+\.claude'
-  mk_cdhome='(^|[;&|(\n[:space:]])cd([[:space:]]+(~|\$home|/users/|/home/|/root)|[[:space:]]*($|[;&|)]))'
-  mk_dyn="${mk_cmd//\$home/}"  # $HOME and ${HOME} (braces already gone) name a fixed folder
+  # Every plainly relative `.claude` (at a word start, optionally after ./) removed; what is
+  # left names some other .claude folder.
+  mk_far=$(printf '%s' "$mk_cmd" | sed -E 's#(^|[[:space:];&|(<>=])(\./)*\.claude#\1#g')
+  mk_cd='(^|[^a-z0-9_-])(cd|pushd|popd)([^a-z0-9_-]|$)'
   if [[ "$mk_cmd" =~ /hook.?bypas|hook.?bypass/ ]] \
-     || { { [[ "$mk_cmd" =~ $mk_home ]] || { [[ "$mk_cmd" == *.claude* ]] && [[ "$mk_cmd" =~ $mk_cdhome ]]; }; } \
-          && [[ "$mk_dyn" == *[*?\$\`]* ]]; }; then
-    echo "BLOCKED: shell commands may not name a path into the bypass-marker folder ~/.claude/hook-bypass, or build a name in ~/.claude with a glob or expansion. Write markers yourself, in your own terminal." >&2
+     || { [[ "$mk_cmd" == *.claude* ]] && [[ "$mk_cmd" == *[*?\$\`]* ]] \
+          && { [[ "$mk_far" == *.claude* ]] || [[ "$mk_cmd" =~ $mk_cd ]] \
+               || [[ "$PWD" == "${HOME%/}" || "$PWD" == "${HOME%/}"/.claude* ]]; }; }; then
+    echo "BLOCKED: shell commands may not name a path into the bypass-marker folder ~/.claude/hook-bypass, or build a .claude path with a glob or expansion. Write markers yourself, in your own terminal." >&2
     exit 2
   fi
 fi

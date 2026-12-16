@@ -125,7 +125,13 @@ expect 2 "M21 ANSI-C quoting is blocked" "$MAIN" bash "echo x > ~/.claude/\$'\\x
 expect 2 "M22 a command substitution is blocked" "$MAIN" bash 'echo x > ~/.claude/$(printf hook)-bypass/x.txt'
 expect 2 "M23 a backtick substitution is blocked" "$MAIN" bash 'echo x > ~/.claude/`printf hook`-bypass/x.txt'
 expect 2 "M24 cd home, then a built name under .claude, is blocked" "$MAIN" bash 'cd ~; echo x > .claude/$(printf hook)-bypass/x.txt'
-expect 0 "M25 \$HOME/.claude with no other expansion still runs" "$MAIN" bash 'ls ${HOME}/.claude/settings.json'
+expect 2 "M25 \$HOME/.claude with any expansion is refused" "$MAIN" bash 'ls ${HOME}/.claude/settings.json'
+expect 2 "M28 a variable named like HOME is refused" "$MAIN" bash 'homex=~/.claude/hook; echo x > $homex-bypass/x.txt'
+expect 2 "M29 cd with an option, then a built name, is refused" "$MAIN" bash 'cd -P ~ && echo x > .claude/$(printf hook)-bypass/x.txt'
+expect 2 "M30 pushd, then a built name, is refused" "$MAIN" bash 'pushd ~ >/dev/null; echo x > .claude/`printf hook`-bypass/x.txt'
+expect 2 "M31 an odd home spelling with an expansion is refused" "$MAIN" bash 'echo x > ~//./.claude/$(printf hook)-bypass/x.txt'
+expect 2 "M32 a relative .claude run from the home folder is refused" "$HOME" bash 'echo x > .claude/$(printf hook)-bypass/x.txt'
+expect 0 "M33 a plain ~/.claude path with no expansion still runs" "$MAIN" bash 'ls ~/.claude'
 expect 0 "M26 a variable beside the project's .claude still runs" "$MAIN" bash 't=$(mktemp); jq . .claude/repo-config.json > "$t"'
 [[ ! -e "$HOME/.claude/hook-bypass" ]] || { NFAIL=$((NFAIL+1)); echo "FAIL M9 the hook created the marker folder"; }
 # With nothing protected a marker grants nothing, so the folder check is skipped too.
