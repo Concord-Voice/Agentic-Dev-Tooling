@@ -94,8 +94,10 @@ jobs:
     needs: sync-coverage
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     # It only waits on `gh run watch`, so the 1-vCPU container fits. ubuntu-slim
-    # caps a job at 15 minutes; the child scan is bounded at 12, and the
-    # margin covers queueing.
+    # caps a job at 15 minutes. The child scan is bounded at 10, which leaves
+    # 5 for its registration, runner queue and environment gate; a longer
+    # stall turns this job red while the child may still post the required
+    # SonarCloud check.
     runs-on: ubuntu-slim
     timeout-minutes: 15
     permissions:
@@ -162,9 +164,9 @@ jobs:
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && ((github.event_name == 'push' && needs.sync-coverage.result == 'success') || github.event_name == 'workflow_dispatch') }}
     environment: protected-sonar
     runs-on: ubuntu-26.04
-    # Its p90 is 84 s. Keep this under protected-sonar's 15 so the waiter
-    # outlives the scan it watches.
-    timeout-minutes: 12
+    # Its p90 is 84 s. Keep this well under protected-sonar's 15 so the waiter
+    # usually outlives the scan it watches.
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: read

@@ -196,7 +196,7 @@ Contributors: run `git config core.hooksPath .githooks` once after cloning to
 activate the local pre-commit publish guard.
 
 ### Static analysis
-CI (`.github/workflows/static-analysis.yml`) runs two blocking jobs:
+CI (`.github/workflows/static-analysis.yml`) runs one blocking job, `shellcheck and semgrep`, with two gates:
 
 - **ShellCheck** (pinned v0.11.0) via `.github/scripts/lint-shell.sh`, over every
   tracked shell script. It blocks on errors and warnings, plus SC2251
