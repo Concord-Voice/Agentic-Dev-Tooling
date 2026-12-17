@@ -204,9 +204,30 @@ jobs:
             --pr-number "$PR_NUMBER" --head-sha "$HEAD_SHA" --base-sha "$BASE_SHA" \
             --analysis-dir "$RUNNER_TEMP/protected-sonar-analysis" \
             --coverage-out "$RUNNER_TEMP/protected-sonar-coverage.xml"
+      # The scanner downloads a JRE and its analyzers into ~/.sonar/cache on
+      # every run (about 16 s). Every run restores that cache, but only a push
+      # to main saves it: a dispatch run analyzes a PR tree, so it never writes
+      # what later token-holding runs read. The weekly key picks up analyzer
+      # updates; until a main push saves this week's, runs restore last week's.
+      - name: Sonar cache key
+        id: sonar-cache
+        run: echo "key=sonar-${{ runner.os }}-$(date -u +%G-%V)" >>"$GITHUB_OUTPUT"
+      - name: Restore Sonar cache
+        id: sonar-cache-restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.sonar/cache
+          key: ${{ steps.sonar-cache.outputs.key }}
+          restore-keys: sonar-${{ runner.os }}-
       - name: SonarCloud scan
         uses: SonarSource/sonarqube-scan-action@59202af334b4ba7b5db01b701b8e79f8b3bef0f4 # v8.5.0
         with:
           args: ${{ github.event_name == 'workflow_dispatch' && format('-Dsonar.projectBaseDir={0}/protected-sonar-analysis -Dsonar.qualitygate.wait=true', runner.temp) || format('-Dsonar.python.coverage.reportPaths={0}/sync-coverage/sync-coverage.xml -Dsonar.javascript.lcov.reportPaths={0}/sync-coverage/js-coverage.lcov', runner.temp) }}
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      - name: Save Sonar cache
+        if: github.event_name == 'push' && steps.sonar-cache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.sonar/cache
+          key: ${{ steps.sonar-cache.outputs.key }}
