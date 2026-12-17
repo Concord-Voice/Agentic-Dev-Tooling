@@ -56,7 +56,7 @@ Ranked by value to an attacker.
 | Copy and symlink distribution | `scripts/sync-shared-safe.py`, `scripts/setup-symlinks.sh`, `scripts/sync-all.sh`, `scripts/new-repo.sh` | Build-time: developer | Sibling directory layout; the manifest `config/shared-manifest.json`; the consumer's provenance ledger and protected-paths file | Convenience route beside the installer: yes |
 | Private downstream import | `scripts/upstream-import.sh` | Build-time, in consumer CI | An upstream clone and its diff; the consumer's import configuration and lock file | |
 | Session-to-session messages | `plugins/fleet/hooks/session-handshake.sh`, `plugins/fleet/skills/supervise/SKILL.md` | Other local agent sessions | Messages that arrive as user turns | Opt-in pack: keep it opt-in |
-| This repository's CI | `.github/workflows/ci.yml`, `.github/workflows/hooks-macos.yml`, `.github/workflows/sonarcloud.yml`, `.github/workflows/static-analysis.yml` | Unauthenticated (fork pull request runs the test scripts) | Pull-request code; scanner rulesets fetched at run time | |
+| This repository's CI | `.github/workflows/ci.yml`, `.github/workflows/hooks-macos.yml`, `.github/workflows/sonarcloud.yml`, `.github/workflows/static-analysis.yml` | Unauthenticated (fork pull request runs the test scripts) | Pull-request code; scanner rulesets fetched at run time; Actions caches (a Semgrep venv, and the SonarCloud scanner's JRE and analyzers, which only default-branch pushes save and the token-holding job restores) | |
 | Publish screen | `scripts/publish-guard.sh`, `.githooks/pre-commit` | Maintainers, CI | Tree content; deny and allow lists | |
 
 ## Trust boundaries
