@@ -20,9 +20,10 @@ on:
 permissions:
   contents: read
 
-# A newer commit on a PR cancels the older run; main runs always finish.
+# A newer commit on a PR cancels the older run. Each push to main has its own
+# group (the commit), so a main run is never cancelled, even while queued.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
