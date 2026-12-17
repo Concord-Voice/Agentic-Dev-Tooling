@@ -93,9 +93,11 @@ jobs:
     name: Protected SonarCloud dispatch
     needs: sync-coverage
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-26.04
-    # The child scan is bounded at 20 minutes; the margin covers queueing.
-    timeout-minutes: 30
+    # It only waits on `gh run watch`, so the 1-vCPU container fits. ubuntu-slim
+    # caps a job at 15 minutes; the child scan is bounded at 12, and the
+    # margin covers queueing.
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
     permissions:
       actions: write
     steps:
@@ -142,7 +144,7 @@ jobs:
   reject-disabled-dispatch:
     name: Reject non-main dispatch
     if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions: {}
     steps:
@@ -160,7 +162,9 @@ jobs:
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && ((github.event_name == 'push' && needs.sync-coverage.result == 'success') || github.event_name == 'workflow_dispatch') }}
     environment: protected-sonar
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    # Its p90 is 84 s. Keep this under protected-sonar's 15 so the waiter
+    # outlives the scan it watches.
+    timeout-minutes: 12
     permissions:
       contents: read
       actions: read

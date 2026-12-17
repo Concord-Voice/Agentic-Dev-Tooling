@@ -78,13 +78,14 @@ jobs:
 
   platform-smoke:
     name: platform smoke (rulesync)
-    runs-on: ubuntu-26.04
+    # Mostly npm download and file writes, so the 1-vCPU container fits.
+    runs-on: ubuntu-slim
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Installs codex/copilot/gemini/antigravity via rulesync, which needs
-      # network access to fetch rulesync@16.7.0 through npx. ubuntu-26.04
+      # network access to fetch rulesync@16.7.0 through npx. ubuntu-slim
       # ships Node/npx already, so no setup-node step is needed.
       - name: platform smoke (rulesync)
         run: bash scripts/test-install-platforms.sh

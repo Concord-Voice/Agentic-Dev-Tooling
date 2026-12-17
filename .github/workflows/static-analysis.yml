@@ -15,12 +15,17 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  shellcheck:
-    runs-on: ubuntu-24.04
+  # ShellCheck and Semgrep share one job: each needs well under a minute, and
+  # one job pays for setup and checkout once. ubuntu-slim (1 vCPU container,
+  # 15-minute cap) fits both; neither needs privileges.
+  lint:
+    name: shellcheck and semgrep
+    runs-on: ubuntu-slim
     timeout-minutes: 10
     env:
       SHELLCHECK_VERSION: v0.11.0
       SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+      SEMGREP_VERSION: 1.180.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,18 +43,24 @@ jobs:
         run: |
           shellcheck --version
           .github/scripts/lint-shell.sh
-
-  semgrep:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    env:
-      SEMGREP_VERSION: 1.180.0
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The venv is tied to the image's Python, so the key carries its version.
+      - name: Semgrep cache key
+        id: semgrep-key
+        run: echo "key=semgrep-${SEMGREP_VERSION}-${ImageOS:-slim}-py$(python3 -c 'import platform; print(platform.python_version())')" >>"$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          persist-credentials: false
+          path: ~/.cache/semgrep-venv
+          key: ${{ steps.semgrep-key.outputs.key }}
       - name: Install pinned Semgrep
-        run: pipx install "semgrep==${SEMGREP_VERSION}"
+        run: |
+          set -euo pipefail
+          venv="$HOME/.cache/semgrep-venv"
+          if [ "$("$venv/bin/semgrep" --version 2>/dev/null)" != "$SEMGREP_VERSION" ]; then
+            rm -rf "$venv"
+            python3 -m venv "$venv"
+            "$venv/bin/pip" install --quiet "semgrep==${SEMGREP_VERSION}"
+          fi
+          echo "$venv/bin" >>"$GITHUB_PATH"
       - name: Semgrep
         # Registry rulesets, no semgrep.dev token. WARNING and ERROR findings
         # fail the job; INFO-rated rules are not run.
