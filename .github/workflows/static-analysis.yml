@@ -43,10 +43,15 @@ jobs:
           shellcheck --version
           .github/scripts/lint-shell.sh
       # The venv is tied to the image's Python, so the key carries its version.
+      # PR code runs in this job before Semgrep, so a PR could plant a fake
+      # semgrep in the venv. Every run restores the cache, but only a push to
+      # main saves it: a PR never writes what a later run executes.
       - name: Semgrep cache key
         id: semgrep-key
         run: echo "key=semgrep-${SEMGREP_VERSION}-${ImageOS:-unknown}-py$(python3 -c 'import platform; print(platform.python_version())')" >>"$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Semgrep cache
+        id: semgrep-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/semgrep-venv
           key: ${{ steps.semgrep-key.outputs.key }}
@@ -60,6 +65,12 @@ jobs:
             "$venv/bin/pip" install --quiet "semgrep==${SEMGREP_VERSION}"
           fi
           echo "$venv/bin" >>"$GITHUB_PATH"
+      - name: Save Semgrep cache
+        if: github.event_name == 'push' && steps.semgrep-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/semgrep-venv
+          key: ${{ steps.semgrep-key.outputs.key }}
       - name: Semgrep
         # Registry rulesets, no semgrep.dev token. WARNING and ERROR findings
         # fail the job; INFO-rated rules are not run.
