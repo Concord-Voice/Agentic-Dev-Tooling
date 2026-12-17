@@ -1,0 +1,41 @@
+name: hooks-macos
+
+# The guardrail hooks run on developers' Macs: BSD userland and /bin/bash 3.2.
+# ci.yml runs every test on Ubuntu; this runs the hook tests on macOS too.
+# A PR runs it only when it touches a file these tests read; every push to main
+# runs it, which catches anything the list misses. No check here is required,
+# so a skipped run cannot block a merge.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - plugins/guardrails/**
+      - plugins/core-lifecycle/skills/enhanced-pr-review/**
+      - config/repo-config.example.json
+      - scripts/test-hooks.sh
+      - scripts/test-protect-sensitive-worktree.sh
+      - .github/workflows/hooks-macos.yml
+
+permissions:
+  contents: read
+
+# A newer commit on a PR cancels the older run; main runs always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  hooks-macos:
+    name: hook tests (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: protect-sensitive worktree and hook tests
+        run: |
+          set -euo pipefail
+          /bin/bash scripts/test-protect-sensitive-worktree.sh
+          bash scripts/test-hooks.sh

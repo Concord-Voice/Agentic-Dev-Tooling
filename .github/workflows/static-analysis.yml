@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A newer commit on a PR cancels the older run; main runs always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   shellcheck:
     runs-on: ubuntu-24.04
