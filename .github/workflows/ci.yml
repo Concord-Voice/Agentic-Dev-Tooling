@@ -1,9 +1,20 @@
 name: ci
 
-on: [push, pull_request]
+# Branch pushes are covered by their pull_request run on the same commit, so
+# push runs only on main.
+on:
+  push:
+    branches: [main]
+  pull_request:
 
 permissions:
   contents: read
+
+# A newer commit on a PR cancels the older run. Each push to main has its own
+# group (the commit), so a main run is never cancelled, even while queued.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -43,7 +54,8 @@ jobs:
       # test-publish-guard.sh, test-attributions.sh and test-install.sh are
       # named explicitly (they're the primary coverage for the guard, the
       # attribution manifest, and the installer); every other scripts/test-*.sh
-      # harness runs in the loop below. test-install-platforms.sh is excluded
+      # harness runs in the loop below. The macOS hook run is in
+      # hooks-macos.yml. test-install-platforms.sh is excluded
       # here -- it needs npx + network to pull rulesync and is by far the
       # slowest harness, so it runs in its own job (below) to keep unit-test
       # feedback fast.
@@ -63,20 +75,6 @@ jobs:
             echo "=== $t ==="
             bash "$t"
           done
-
-  hooks-macos:
-    # The guardrail hooks run on developers' Macs: BSD userland and /bin/bash 3.2. The
-    # Ubuntu job above runs every test; this one runs the hook tests on macOS too.
-    name: hook tests (macOS)
-    runs-on: macos-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: protect-sensitive worktree and hook tests
-        run: |
-          set -euo pipefail
-          /bin/bash scripts/test-protect-sensitive-worktree.sh
-          bash scripts/test-hooks.sh
 
   platform-smoke:
     name: platform smoke (rulesync)
