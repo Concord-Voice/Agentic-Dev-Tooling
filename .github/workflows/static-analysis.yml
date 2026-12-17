@@ -16,11 +16,10 @@ concurrency:
 
 jobs:
   # ShellCheck and Semgrep share one job: each needs well under a minute, and
-  # one job pays for setup and checkout once. ubuntu-slim (1 vCPU container,
-  # 15-minute cap) fits both; neither needs privileges.
+  # one job pays for setup and checkout once.
   lint:
     name: shellcheck and semgrep
-    runs-on: ubuntu-slim
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
       SHELLCHECK_VERSION: v0.11.0
@@ -46,7 +45,7 @@ jobs:
       # The venv is tied to the image's Python, so the key carries its version.
       - name: Semgrep cache key
         id: semgrep-key
-        run: echo "key=semgrep-${SEMGREP_VERSION}-${ImageOS:-slim}-py$(python3 -c 'import platform; print(platform.python_version())')" >>"$GITHUB_OUTPUT"
+        run: echo "key=semgrep-${SEMGREP_VERSION}-${ImageOS:-unknown}-py$(python3 -c 'import platform; print(platform.python_version())')" >>"$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/semgrep-venv
