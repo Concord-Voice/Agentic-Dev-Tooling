@@ -202,9 +202,23 @@ git_dir() {
 # (the same git common directory): a registered worktree qualifies, a repository planted
 # inside a checkout never does, so its own config and marker are never read. A `cwd` in the
 # project's own checkout, or in none, keeps the project directory.
-REPO_ROOT="$PROJ_DIR"
-if [[ -n "$HOOK_CWD" && -n "$PROJ_DIR" ]] && PROJ_COMMON=$(git_dir "$PROJ_DIR" --git-common-dir) \
-   && PROJ_GITDIR=$(git_dir "$PROJ_DIR" --absolute-git-dir); then
+#
+# A project directory that is not a checkout (a folder holding several repositories) names no
+# repository, so REPO_ROOT stayed that folder and no branch, marker or config was ever found.
+# There the anchor is the OUTERMOST checkout around `cwd`, and the walk below then picks that
+# repository's innermost checkout around `cwd`: a registered worktree still qualifies, and a
+# repository planted inside a checkout still never does.
+REPO_ROOT="$PROJ_DIR"; ANCHOR="$PROJ_DIR"
+if [[ -n "$HOOK_CWD" ]] && ! { [[ -n "$PROJ_DIR" ]] && git_dir "$PROJ_DIR" --git-common-dir >/dev/null; }; then
+  a_dir=$PWD
+  while a_top=$(git -C "$a_dir" rev-parse --show-toplevel 2>/dev/null) && [[ -n "$a_top" ]]; do
+    ANCHOR="$a_top"; REPO_ROOT="$a_top"
+    [[ "$a_top" == / ]] && break
+    a_dir=$(dirname "$a_top")
+  done
+fi
+if [[ -n "$HOOK_CWD" && -n "$ANCHOR" ]] && PROJ_COMMON=$(git_dir "$ANCHOR" --git-common-dir) \
+   && PROJ_GITDIR=$(git_dir "$ANCHOR" --absolute-git-dir); then
   wt_dir=$PWD
   while wt_top=$(git -C "$wt_dir" rev-parse --show-toplevel 2>/dev/null) && [[ -n "$wt_top" ]]; do
     if [[ "$(git_dir "$wt_top" --git-common-dir)" == "$PROJ_COMMON" ]]; then

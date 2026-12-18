@@ -34,7 +34,8 @@ marker() {
 reset_markers() { rm -rf "$HOME/.claude/hook-bypass"; }
 
 # expect <want rc> <name> <cwd field or -> <edit|bash> <arg>. The hook runs from MAIN with
-# CLAUDE_PROJECT_DIR=MAIN, as a worktree session runs it.
+# CLAUDE_PROJECT_DIR=MAIN, as a worktree session runs it; PROJ overrides both, RUNDIR the
+# hook's process directory alone.
 expect() {
   local want="$1" name="$2" cwdf="$3" kind="$4" arg="$5" j rc err
   if [[ "$kind" == edit ]]; then
@@ -42,7 +43,7 @@ expect() {
   else
     j=$(jq -n --arg c "$cwdf" --arg a "$arg" '{tool_name:"Bash",tool_input:{command:$a}} + (if $c == "-" then {} else {cwd:$c} end)')
   fi
-  err=$(cd "$MAIN" && printf '%s' "$j" | CLAUDE_PROJECT_DIR="$MAIN" bash "${HOOKPATH:-$HOOK}" 2>&1 >/dev/null); rc=$?
+  err=$(cd "${RUNDIR:-${PROJ:-$MAIN}}" && printf '%s' "$j" | CLAUDE_PROJECT_DIR="${PROJ:-$MAIN}" bash "${HOOKPATH:-$HOOK}" 2>&1 >/dev/null); rc=$?
   if [[ "$rc" == "$want" ]]; then NPASS=$((NPASS+1)); echo "ok   $name"
   else NFAIL=$((NFAIL+1)); echo "FAIL $name (want $want, got $rc): $(printf '%s' "$err" | head -2 | tr '\n' ' ')"; fi
 }
@@ -80,6 +81,25 @@ rm -rf "$WT/services/.git" "$WT/services/.claude"
 
 expect 2 "G1 a Bash call whose cwd cannot be entered is blocked" "$T/missing" bash "echo x > src/util.go"
 expect 0 "G2 an unprotected relative write in the worktree is allowed" "$WT" bash "echo x > src/util.go"
+
+# A session opened on a folder that holds checkouts but is not one itself (an org workspace):
+# the checkout around `cwd` decides, as when the session is opened on that checkout. Before,
+# the folder's missing config protected nothing from there, and from a process directory in
+# the worktree its config applied but no marker could ever be found.
+reset_markers; marker "$WT" "$L"
+RUNDIR="$WT" PROJ="$T" expect 0 "N0 non-git project dir, hook run in the worktree: its marker allows" "$WT" edit "$WT/$L"
+PROJ="$T" expect 0 "N1 non-git project dir: the worktree's marker allows its listed path" "$WT" edit "$WT/$L"
+PROJ="$T" expect 0 "N2 non-git project dir: the marker allows a relative Bash write" "$WT" bash "echo x > $L"
+PROJ="$T" expect 2 "N3 non-git project dir: an unlisted path stays blocked" "$WT" edit "$WT/$O"
+PROJ="$T" expect 2 "N4 non-git project dir: the worktree's marker does not authorize main" "$MAIN" edit "$MAIN/$L"
+reset_markers
+PROJ="$T" expect 2 "N5 non-git project dir: no marker still blocks" "$WT" edit "$WT/$L"
+( cd "$WT/services" && git init -q -b main && mkdir -p .claude \
+  && echo '{"hooks":{"protected_patterns":[]}}' > .claude/repo-config.json ) || { echo "FAIL: nested fixture" >&2; exit 1; }
+marker "$WT/services" "auth/login.go"
+PROJ="$T" expect 2 "N6 non-git project dir: a nested repo's marker does not authorize an Edit" "$WT/services" edit "$WT/$L"
+PROJ="$T" expect 2 "N7 non-git project dir: a nested repo's empty config does not lift protection" "$WT/services" bash "rm -rf auth"
+rm -rf "$WT/services/.git" "$WT/services/.claude"
 
 # The worktree's config can add protection but never remove what the project directory's
 # config protects, committed or not.
