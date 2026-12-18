@@ -8,6 +8,8 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 HOOK="$HERE/../plugins/guardrails/hooks/protect-sensitive.sh"
+# Under pre-commit GIT_DIR and GIT_INDEX_FILE name the real repository; fixtures must not.
+while read -r v; do unset "$v"; done < <(git rev-parse --local-env-vars)
 T="$(cd "$(mktemp -d)" && pwd -P)"; trap 'rm -rf "$T"' EXIT
 export HOME="$T/home"; mkdir -p "$HOME/.claude"
 MAIN="$T/main"; WT="$MAIN/.claude/worktrees/wt"
@@ -167,6 +169,70 @@ echo '{"hooks":{"protected_patterns":[]}}' > "$MAIN/.claude/repo-config.json"
 expect 2 "M10 nothing protected: the marker folder is still guarded (markers are global)" "$MAIN" bash 'echo x > ~/.claude/hook-bypass/k/b.txt'
 expect 0 "M20 nothing protected: other writes skip the walk" "$MAIN" bash 'echo x > src/util.go'
 cp "$T/rc.bak" "$MAIN/.claude/repo-config.json"
+
+cp "$T/rc.bak" "$MAIN/.claude/repo-config.json"
+
+# A repository planted at or above the project directory (`git init` on the org folder or on
+# home) used to become the checkout the hook reasoned about: its empty config replaced the real
+# one and its marker granted. Planted repositories may only add protection, and no marker
+# grants while two repositories are involved.
+reset_markers
+mkdir -p "$T/.claude" && printf '%s\n' '{"hooks":{"protected_patterns":[]}}' > "$T/.claude/repo-config.json"
+git init -q -b main "$T" || { echo "FAIL: planted fixture" >&2; exit 1; }
+PROJ="$T" expect 2 "P1 planted repo at the project dir: an Edit in the worktree is still blocked" "$WT" edit "$WT/$L"
+PROJ="$T" expect 2 "P2 planted repo at the project dir: a relative Bash write is still blocked" "$WT" bash "echo x > $L"
+marker "$WT" "$L"
+mp_t=$(cd "$T" && CLAUDE_PROJECT_DIR="$T" bash "$HOOK" --marker-path "$T") && mkdir -p "$(dirname "$mp_t")" \
+  && printf '%s\n' "main/.claude/worktrees/wt/$L" > "$mp_t"
+PROJ="$T" expect 2 "P3 planted repo at the project dir: no marker grants (worktree's or planted repo's)" "$WT" edit "$WT/$L"
+PROJ="$T" expect 0 "P4 planted repo at the project dir: an unprotected write still runs" "$WT" bash "echo x > src/util.go"
+reset_markers; rm -rf "$T/.git" "$T/.claude"
+
+# A worktree outside the project dir, inside a planted repository. Neither the outermost
+# checkout (the planted repo) nor the innermost can be trusted as the root paths are measured
+# from, so each checkout is judged as its own session. The anchored pattern catches the miss.
+OUT="$T/out"; WT2="$OUT/wt2"
+planted_around() {
+  mkdir -p "$OUT/.claude" && printf '%s\n' '{"hooks":{"protected_patterns":[]}}' > "$OUT/.claude/repo-config.json" \
+    && git init -q -b main "$OUT" && git -C "$MAIN" worktree add -q -b feature/wt2 "$WT2" \
+    && printf '%s\n' '{"hooks":{"protected_patterns":["/auth/","^secret/"]}}' > "$WT2/.claude/repo-config.json" \
+    && mkdir -p "$WT2/secret" && echo a > "$WT2/secret/k"
+}
+planted_around || { echo "FAIL: planted-around fixture" >&2; exit 1; }
+PROJ="$T" expect 2 "P5 worktree in a planted repo: an Edit under an anchored pattern is blocked" "$WT2" edit "$WT2/secret/k"
+PROJ="$T" expect 2 "P6 worktree in a planted repo: a relative Bash write under an anchored pattern is blocked" "$WT2" bash "echo x > secret/k"
+PROJ="$T" expect 2 "P7 worktree in a planted repo: the planted repo's empty config does not lift /auth/" "$WT2" bash "echo x > $L"
+marker "$WT2" "secret/k"
+PROJ="$T" expect 2 "P8 worktree in a planted repo: its marker grants nothing while two repos are involved" "$WT2" edit "$WT2/secret/k"
+reset_markers
+PROJ="$T" expect 0 "P9 worktree in a planted repo: an unprotected write still runs" "$WT2" bash "echo x > src/util.go"
+PROJ="$MAIN" expect 2 "P10 session on main, worktree in a planted repo: the anchored pattern still blocks" "$WT2" bash "echo x > secret/k"
+
+# A session on the main checkout behaves exactly as before: its markers grant, in main and in
+# its worktree.
+marker "$MAIN" "$L"; marker "$WT" "$L"
+expect 0 "P11 session on main: main's marker allows in main" "$MAIN" edit "$MAIN/$L"
+expect 0 "P12 session on main: the worktree's marker allows in the worktree" "$WT" bash "echo x > $L"
+expect 2 "P13 session on main: an unlisted path stays blocked" "$WT" edit "$WT/$O"
+reset_markers
+
+# `cwd` at the org folder itself, in no checkout: every checkout directly in it supplies its
+# config, and its worktrees are judged too. No marker grants from there.
+PROJ="$T" expect 2 "O1 cwd at the org folder: an Edit of a protected worktree file is blocked" "$T" edit "$WT/$L"
+PROJ="$T" expect 2 "O2 cwd at the org folder: rm -rf of a worktree holding protected files is blocked" "$T" bash "rm -rf main/.claude/worktrees/wt"
+PROJ="$T" expect 2 "O3 cwd at the org folder: a write under a worktree's anchored pattern is blocked" "$T" bash "cd out/wt2 && echo x > secret/k"
+PROJ="$T" expect 0 "O4 cwd at the org folder: an unprotected Edit is allowed" "$T" edit "$MAIN/src/util.go"
+PROJ="$T" expect 0 "O5 cwd at the org folder: an unprotected delete is allowed" "$T" bash "rm -rf main/src"
+marker "$WT" "$L"
+PROJ="$T" expect 2 "O6 cwd at the org folder: the worktree's marker grants nothing" "$T" edit "$WT/$L"
+reset_markers
+# The org folder inside a planted repository (home under git) is still the org folder.
+planted_above() {
+  mkdir -p "$T/up/org" && git init -q -b main "$T/up" && git -C "$MAIN" worktree add -q -b feature/wt3 "$T/up/org/wt3"
+}
+planted_above || { echo "FAIL: planted-above fixture" >&2; exit 1; }
+PROJ="$T/up/org" expect 2 "O7 org folder in a planted repo, cwd there: a protected worktree Edit is blocked" "$T/up/org" edit "$T/up/org/wt3/$L"
+PROJ="$T/up/org" expect 2 "O8 org folder in a planted repo, cwd in its worktree: still blocked" "$T/up/org/wt3" bash "echo x > $L"
 
 echo "passed: $NPASS   failed: $NFAIL"
 [[ "$NFAIL" -eq 0 ]]

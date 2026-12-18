@@ -252,6 +252,72 @@ if [[ -n "$HOOK_CWD" && -n "$ANCHOR" ]] && PROJ_COMMON=$(git_dir "$ANCHOR" --git
     wt_dir=$(dirname "$wt_top")
   done
 fi
+# SEVERAL REPOSITORIES. The walks above trust the repository they anchor on, and a planted one
+# defeats them: `git init` on the org folder (or on home, above it) makes the project directory
+# a checkout, so its empty config replaced the real one and its marker granted; a worktree
+# kept inside a planted repository was measured from the planted root, which anchored patterns
+# (`^secret/`) miss. So when the project directory and the checkouts around `cwd` span more
+# than one repository, each of them is judged as its own ordinary session: the hook runs
+# again with CLAUDE_PROJECT_DIR set to it and PROTECT_SENSITIVE_ONE set, which skips this
+# block, so each run measures paths from its own root. Any block stands, those runs honour no
+# marker (PROTECT_SENSITIVE_NO_MARKER), and they stay inside the deadline above. This run then
+# checks the union of their configs, with no marker either.
+#
+# AN ORG FOLDER. A `cwd` at or under a project directory that holds checkouts but has none of
+# its own around `cwd` loaded no config at all. There every checkout directly in the project
+# directory supplies its default branch's config, it and its worktrees (ORG_TREES) supply their
+# working-tree configs, and they are roots that writes and deletes are also measured from. No marker grants. No
+# run per worktree: an org folder can hold hundreds.
+#
+# Anything planted can only add protection. Not covered: a repository planted AT the org
+# folder while `cwd` is that folder, which looks like any real repository with no protection;
+# whatever can plant there can also rewrite that folder's .claude/settings.json.
+NO_MARKER="${PROTECT_SENSITIVE_NO_MARKER:-}"; MULTI_ROOTS=""; ORG_CHILDREN=""; ORG_TREES=""
+if [[ -n "$HOOK_CWD" && -z "${PROTECT_SENSITIVE_ONE:-}" ]]; then
+  m_cwd=$(pwd -P); m_commons=""; m_inside=""
+  m_proj=""; [[ -n "$PROJ_DIR" ]] && m_proj=$(cd -- "$PROJ_DIR" 2>/dev/null && pwd -P)
+  if [[ -n "$m_proj" ]] && m_g=$(git_dir "$m_proj" --git-common-dir); then
+    MULTI_ROOTS="$m_proj"$'\n'; m_commons="$m_g"$'\n'
+  fi
+  m_dir="$m_cwd"
+  while m_top=$(checkout_top "$m_dir"); [[ $? -ne 2 ]] || top_block "$m_dir"; [[ -n "$m_top" ]]; do
+    MULTI_ROOTS+="$m_top"$'\n'; m_commons+="$(git_dir "$m_top" --git-common-dir)"$'\n'
+    [[ -n "$m_proj" && ( "$m_top" == "$m_proj" || "$m_top" == "${m_proj%/}"/* ) ]] && m_inside=1
+    [[ "$m_top" == / ]] && break
+    m_dir=$(dirname "$m_top")
+  done
+  if [[ $(printf '%s' "$m_commons" | sort -u | grep -c .) -gt 1 ]]; then
+    NO_MARKER=1; MULTI_ROOTS=$(printf '%s' "$MULTI_ROOTS" | awk 'NF && !seen[$0]++')
+  else
+    MULTI_ROOTS=""
+  fi
+  # A session opened in a plain subfolder of a checkout has a checkout around it but none
+  # directly in it, so it is no org folder and keeps its markers.
+  if [[ -n "$m_proj" && -z "$m_inside" && ( "$m_cwd" == "$m_proj" || "$m_cwd" == "${m_proj%/}"/* ) ]]; then
+    while IFS= read -r m_c; do
+      [[ -e "$m_c/.git" && "$(checkout_top "$m_c")" == "$m_c" ]] || continue
+      NO_MARKER=1; ORG_CHILDREN+="$m_c"$'\n'
+      ORG_TREES+="$m_c"$'\n'"$(git -C "$m_c" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')"$'\n'
+    done < <(find "$m_proj" -mindepth 1 -maxdepth 1 -type d 2>/dev/null)
+    ORG_TREES=$(printf '%s' "$ORG_TREES" | awk 'NF && !seen[$0]++')
+  fi
+  while IFS= read -r m_c; do
+    [[ -n "$m_c" ]] || continue
+    printf '%s' "$INPUT" | (cd -- "$m_c" && PROTECT_SENSITIVE_ONE=1 PROTECT_SENSITIVE_INNER=1 PROTECT_SENSITIVE_NO_MARKER=1 \
+      CLAUDE_PROJECT_DIR="$m_c" bash "$HOOK_DIR/${0##*/}") >/dev/null || exit 2
+  done <<< "$MULTI_ROOTS"
+fi
+# root_rels <path> -- the path as measured from each root it lies in (the checkout's, and in an
+# org folder each of ORG_TREES), one per line: what an anchored pattern (`^secret/`) is written
+# against. A relative path is taken from REPO_ROOT.
+root_rels() {
+  local p="$1" r
+  [[ "$p" == /* ]] || p="${REPO_ROOT:+${REPO_ROOT%/}/}$p"
+  [[ "$p" == /* ]] || return 0
+  while IFS= read -r r; do
+    [[ -n "$r" && "$p" == "${r%/}"/* ]] && printf '%s\n' "${p#"${r%/}"/}"
+  done <<< "$REPO_ROOT"$'\n'"$REPO_REAL"$'\n'"$ORG_TREES"
+}
 # The repo root reached through symlinks, resolved once. Used to turn a physically
 # resolved path back into a repo-relative one; empty when the root is unknown.
 REPO_REAL=""
@@ -270,7 +336,21 @@ RC_DEFAULT=""
 declare -F rc_default_config >/dev/null && RC_DEFAULT=$(rc_default_config "$REPO_ROOT") || RC_DEFAULT=""
 PROTECTED_PATTERNS=$( { [[ -f "$RC_FILE" ]] && jq -r '.hooks.protected_patterns[]? // empty' "$RC_FILE"
   [[ -n "$RC_PROJ" && -f "$RC_PROJ" ]] && jq -r '.hooks.protected_patterns[]? // empty' "$RC_PROJ"
-  [[ -n "$RC_DEFAULT" ]] && jq -r '.hooks.protected_patterns[]? // empty' <<<"$RC_DEFAULT"; } 2>/dev/null | awk 'NF && !seen[$0]++')
+  [[ -n "$RC_DEFAULT" ]] && jq -r '.hooks.protected_patterns[]? // empty' <<<"$RC_DEFAULT"
+  # One jq for every config, since an org folder can hold hundreds of worktrees. A malformed
+  # file stops jq there, hiding the files after it, so a failed batch is read file by file.
+  m_cfgs=()
+  while IFS= read -r m_c; do
+    [[ -n "$m_c" && -f "$m_c/.claude/repo-config.json" ]] && m_cfgs+=("$m_c/.claude/repo-config.json")
+  done <<< "$MULTI_ROOTS"$'\n'"$ORG_TREES"
+  if [[ ${#m_cfgs[@]} -gt 0 ]]; then
+    jq -r '.hooks.protected_patterns[]? // empty' "${m_cfgs[@]}" \
+      || for m_c in "${m_cfgs[@]}"; do jq -r '.hooks.protected_patterns[]? // empty' "$m_c"; done
+  fi
+  while IFS= read -r m_c; do
+    [[ -n "$m_c" ]] && declare -F rc_default_config >/dev/null && m_d=$(rc_default_config "$m_c") \
+      && jq -r '.hooks.protected_patterns[]? // empty' <<<"$m_d"
+  done <<< "$ORG_CHILDREN"; } 2>/dev/null | awk 'NF && !seen[$0]++')
 # No patterns means nothing is protected, so the exit below skips the walk instead of paying
 # for it on every Bash call. The file-tool backstop and the shell text check for the marker
 # folder (MARKER FOLDER) both run before that exit.
@@ -352,7 +432,22 @@ fi
 
 PROTECTED_PATTERNS+=$'\n''(^|/)\.[cC][lL][aA][uU][dD][eE]/[hH][oO][oO][kK].?[bB][yY][pP][aA][sS][sS](/|$)'
 
-# list_descendants <repo-relative-dir> — what a recursive delete of it would take.
+# list_descendants <dir> — what a recursive delete of it would take: list_descendants_here,
+# then, in an org folder, every one of ORG_TREES the delete reaches, as measured from that
+# tree's own root (AN ORG FOLDER).
+list_descendants() {
+  list_descendants_here "$1"
+  [[ -n "$ORG_TREES" ]] || return 0
+  local p="$1" r
+  [[ "$p" == /* ]] || p="${REPO_ROOT:+${REPO_ROOT%/}/}$p"
+  p="${p%/.}"; p="${p%/}"
+  while IFS= read -r r; do
+    if [[ "$r" == "$p" || "$r" == "$p"/* ]]; then git -C "$r" ls-files 2>/dev/null
+    elif [[ "$p" == "$r"/* ]]; then git -C "$r" ls-files -- "${p#"$r"/}" 2>/dev/null
+    fi
+  done <<< "$ORG_TREES"
+}
+# list_descendants_here <repo-relative-dir> — what a recursive delete of it would take.
 #
 # Tracked files come from `git ls-files`, which reads the INDEX: fast, and empty for
 # a gitignored tree, so `rm -rf node_modules` costs nothing. But an empty result is
@@ -360,7 +455,7 @@ PROTECTED_PATTERNS+=$'\n''(^|/)\.[cC][lL][aA][uU][dD][eE]/[hH][oO][oO][kK].?[bB]
 # that as "nothing protected underneath" would be a fail-open for exactly the
 # recursive delete this exists to catch. So an empty result falls back to a bounded
 # filesystem walk, skipped only when git positively says the path is IGNORED.
-list_descendants() {
+list_descendants_here() {
   local d="$1" root="${REPO_ROOT:-.}"
   # An operand may be ABSOLUTE — directly, or because a `cd` composed one. git wants
   # it repo-relative and `${root}/${d}` doubled the prefix into a path that exists
@@ -578,6 +673,7 @@ norm_path() {
 # modes, so an authorization granted for a path holds however the write is spelled.
 marker_allows() {
   local target="$1" marker rel ap
+  [[ -z "$NO_MARKER" ]] || return 1  # several repositories are involved (SEVERAL REPOSITORIES)
   marker=$(bypass_marker_path "$REPO_REAL" "$REPO_REAL") || return 1
   marker_trusted "$marker" && [[ "$(wc -c < "$marker" 2>/dev/null || echo 0)" -le 16384 ]] || return 1
   rel="$target"
@@ -677,6 +773,14 @@ resolve_and_check() {
   # pattern misses `rm -rf services/auth` outright. Fabricated AFTER the marker
   # decision, because a trailing separator can never equal a marker entry.
   check_or_die "${eff%/}/" "Bash command writes security-critical file: ${eff%/}/"
+  # An absolute operand inside the checkout, from its root as well: an anchored pattern
+  # (`^secret/`) is written against that, and the absolute path alone never matched one.
+  local e_rel
+  while IFS= read -r e_rel; do
+    [[ -n "$e_rel" ]] || continue
+    check_or_die "$e_rel" "Bash command writes security-critical file: $eff"
+    check_or_die "${e_rel%/}/" "Bash command writes security-critical file: ${eff%/}/"
+  done <<< "$(root_rels "$eff")"
   # An existing symlink dereferences. The ALIASES table only knows links created
   # earlier in THIS command, and the hook sees one invocation at a time -- a link
   # made by a previous tool call, or checked into the tree, is invisible to it. One
@@ -2182,4 +2286,9 @@ if [[ ! -L "$meta_abs" && "/$meta_tail/" != */../* ]] \
   done
 fi
 check_or_die "$FILE_PATH" "Editing security-critical file: $FILE_PATH"
+# The path from the checkout's root as well, which is what an anchored pattern (`^secret/`)
+# is written against; the absolute path alone never matched one.
+while IFS= read -r e_rel; do
+  [[ -n "$e_rel" ]] && check_or_die "$e_rel" "Editing security-critical file: $FILE_PATH"
+done <<< "$(root_rels "$FILE_PATH")"
 exit 0
