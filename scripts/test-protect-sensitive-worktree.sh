@@ -266,5 +266,24 @@ planted_above || { echo "FAIL: planted-above fixture" >&2; exit 1; }
 PROJ="$T/up/org" expect 2 "O7 org folder in a planted repo, cwd there: a protected worktree Edit is blocked" "$T/up/org" edit "$T/up/org/wt3/$L"
 PROJ="$T/up/org" expect 2 "O8 org folder in a planted repo, cwd in its worktree: still blocked" "$T/up/org/wt3" bash "echo x > $L"
 
+# A worktree inside a protected folder of the main checkout, in a session on main. A path is
+# measured from every checkout around it, not only the deepest, and a checkout that sits in a
+# protected folder owns no exempt metadata. The worktree under .claude/worktrees/ is not
+# over-blocked by that wider measurement.
+cp "$MAIN/.claude/repo-config.json" "$T/rc.bak"
+printf '%s\n' '{"hooks":{"protected_patterns":["/auth/","^secret/","(^|/)\\.claude/(hooks/|settings\\.json|repo-config\\.json)"]}}' > "$MAIN/.claude/repo-config.json"
+WT5="$MAIN/secret/wt5"
+mkdir -p "$MAIN/secret" && git -C "$MAIN" worktree add -q -b feature/wt5 "$WT5" || { echo "FAIL: wt5 fixture" >&2; exit 1; }
+expect 2 "R1 worktree inside secret/: an Edit in it is blocked" "$WT5" edit "$WT5/x"
+expect 2 "R2 worktree inside secret/: its .claude/skills file is not exempt" "$WT5" edit "$WT5/.claude/skills/x.md"
+expect 2 "R3 worktree inside secret/: a relative Bash write is blocked" "$WT5" bash "echo x > y"
+expect 0 "R4 worktree inside secret/: an unprotected main file stays editable" "$WT5" edit "$MAIN/src/util.go"
+expect 0 "R5 worktree under .claude/worktrees/: an ordinary file stays editable" "$WT" edit "$WT/src/util.go"
+expect 0 "R6 worktree under .claude/worktrees/: a relative Bash write stays allowed" "$WT" bash "echo x > src/util.go"
+expect 0 "R7 worktree under .claude/worktrees/: its skill file stays exempt" "$WT" edit "$WT/.claude/skills/auth/SKILL.md"
+expect 2 "R8 worktree under .claude/worktrees/: its settings.json stays protected" "$WT" edit "$WT/.claude/settings.json"
+git -C "$MAIN" worktree remove --force "$WT5"; rm -rf "$MAIN/secret"
+cp "$T/rc.bak" "$MAIN/.claude/repo-config.json"
+
 echo "passed: $NPASS   failed: $NFAIL"
 [[ "$NFAIL" -eq 0 ]]

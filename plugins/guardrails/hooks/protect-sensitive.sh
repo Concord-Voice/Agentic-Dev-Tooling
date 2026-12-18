@@ -307,8 +307,8 @@ if [[ -n "$HOOK_CWD" && -z "${PROTECT_SENSITIVE_ONE:-}" ]]; then
       CLAUDE_PROJECT_DIR="$m_c" bash "$HOOK_DIR/${0##*/}") >/dev/null || exit 2
   done <<< "$MULTI_ROOTS"
 fi
-# root_rels <path> -- the path as measured from each root it lies in (the checkout's, and in an
-# org folder each of ORG_TREES), one per line: what an anchored pattern (`^secret/`) is written
+# root_rels <path> -- the path as measured from each root it lies in (the checkout's, each
+# checkout around it (ENCLOSING), and in an org folder each of ORG_TREES), one per line: what an anchored pattern (`^secret/`) is written
 # against. A relative path is taken from REPO_ROOT. Every spelling is measured: "." and ".."
 # removed as text, and the path as the kernel resolves it (the deepest existing folder through
 # `cd -P`, so ".." applies after a link), following a link in the last component to its end
@@ -337,7 +337,7 @@ root_rels() {
     x=$(norm_path "$x")
     while IFS= read -r r; do
       [[ -n "$r" && "$x" == "${r%/}"/* ]] && printf '%s\n' "${x#"${r%/}"/}"
-    done <<< "$REPO_ROOT"$'\n'"$REPO_REAL"$'\n'"$ORG_TREES"
+    done <<< "$REPO_ROOT"$'\n'"$REPO_REAL"$'\n'"$ENCLOSING$ORG_TREES"
   done <<< "$cands"
   return 0
 }
@@ -345,6 +345,18 @@ root_rels() {
 # resolved path back into a repo-relative one; empty when the root is unknown.
 REPO_REAL=""
 [[ -n "$REPO_ROOT" ]] && REPO_REAL=$(cd "$REPO_ROOT" 2>/dev/null && pwd -P)
+# ENCLOSING: every checkout around REPO_REAL's own, outward. A worktree added inside a protected
+# folder (secret/wt5) was measured from its own root alone, so `^secret/` never matched a file
+# in it. Paths are measured from these roots too (root_rels), which only adds matches.
+ENCLOSING=""
+if [[ -n "$REPO_REAL" && "$REPO_REAL" != / ]]; then
+  e_dir=$(dirname "$REPO_REAL")
+  while e_top=$(checkout_top "$e_dir"); [[ $? -ne 2 ]] || top_block "$e_dir"; [[ -n "$e_top" ]]; do
+    ENCLOSING+="$e_top"$'\n'
+    [[ "$e_top" == / ]] && break
+    e_dir=$(dirname "$e_top")
+  done
+fi
 RC_FILE="${REPO_ROOT:+$REPO_ROOT/}.claude/repo-config.json"; [[ -f "$RC_FILE" ]] || RC_FILE="$START_DIR/.claude/repo-config.json"
 # A worktree's own config can add protection but never remove what the project directory's
 # protects: both are read, as the default branch's is below.
@@ -2308,12 +2320,11 @@ while [[ -n "$meta_d" && ! -d "$meta_d" && ! -L "$meta_d" ]]; do
 done
 if [[ "$meta_abs" == /* && ! -L "$meta_abs" && "/$meta_tail/" != */../* ]] \
    && meta_d=$(cd -P -- "${meta_d:-/}" 2>/dev/null && /bin/pwd -P); then
-  for meta_root in "${REPO_REAL:-}" "$(cd -P -- "${HOME%/}" 2>/dev/null && /bin/pwd -P)"; do
-    [[ -n "$meta_root" && "${meta_d%/}/$meta_tail" =~ ^"$meta_root"/\.claude/(agents|skills|rules)/ ]] && exit 0
-  done
-  # An org tree owns its metadata only when it is where it is listed (a planted repository can
-  # list any folder as a worktree) and no root sees the tree itself as protected: a worktree
-  # added inside services/auth/ exempts nothing there.
+  meta_home=$(cd -P -- "${HOME%/}" 2>/dev/null && /bin/pwd -P)
+  [[ -n "$meta_home" && "${meta_d%/}/$meta_tail" =~ ^"$meta_home"/\.claude/(agents|skills|rules)/ ]] && exit 0
+  # A checkout (or org tree) owns its metadata only when it is where it is listed (a planted
+  # repository can list any folder as a worktree) and no root sees the checkout itself as
+  # protected: a worktree added inside secret/ or services/auth/ exempts nothing there.
   while IFS= read -r meta_root; do
     [[ -n "$meta_root" && "${meta_d%/}/$meta_tail" =~ ^"$meta_root"/\.claude/(agents|skills|rules)/ ]] || continue
     [[ "$(cd -P -- "$meta_root" 2>/dev/null && /bin/pwd -P)" == "$meta_root" ]] || continue
@@ -2322,7 +2333,7 @@ if [[ "$meta_abs" == /* && ! -L "$meta_abs" && "/$meta_tail/" != */../* ]] \
       matches_protected "${meta_rel%/}/"; [[ $? -eq 1 ]] || meta_ok=""
     done <<< "$meta_root"$'\n'"$(root_rels "$meta_root")"
     [[ -n "$meta_ok" ]] && exit 0
-  done <<< "$ORG_TREES"
+  done <<< "${REPO_REAL:-}"$'\n'"$ORG_TREES"
 fi
 check_or_die "$FILE_PATH" "Editing security-critical file: $FILE_PATH"
 # The path from the checkout's root as well, which is what an anchored pattern (`^secret/`)
