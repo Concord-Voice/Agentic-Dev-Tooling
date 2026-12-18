@@ -100,6 +100,12 @@ marker "$WT/services" "auth/login.go"
 PROJ="$T" expect 2 "N6 non-git project dir: a nested repo's marker does not authorize an Edit" "$WT/services" edit "$WT/$L"
 PROJ="$T" expect 2 "N7 non-git project dir: a nested repo's empty config does not lift protection" "$WT/services" bash "rm -rf auth"
 rm -rf "$WT/services/.git" "$WT/services/.claude"
+# A checkout whose top folder is off its own path could make the walk revisit folders until the
+# hook times out, which fails open; it is refused instead.
+mkdir -p "$T/off/x" "$T/elsewhere" && ( cd "$T/off" && git init -q -b main && git config core.worktree "$T/elsewhere" ) \
+  || { echo "FAIL: off-path fixture" >&2; exit 1; }
+PROJ="$T" expect 2 "N8 non-git project dir: a checkout whose top is off its path is refused" "$T/off/x" edit "$T/off/x/f"
+rm -rf "$T/off" "$T/elsewhere"
 
 # The worktree's config can add protection but never remove what the project directory's
 # config protects, committed or not.

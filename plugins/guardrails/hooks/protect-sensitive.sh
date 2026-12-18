@@ -208,10 +208,23 @@ git_dir() {
 # There the anchor is the OUTERMOST checkout around `cwd`, and the walk below then picks that
 # repository's innermost checkout around `cwd`: a registered worktree still qualifies, and a
 # repository planted inside a checkout still never does.
+# checkout_top <physical dir> -- the physical top folder of the checkout around <dir>; empty
+# when there is none. Status 2 when that top is neither <dir> nor one of its parents (a
+# core.worktree pointing elsewhere): the walks below step to the top's parent each pass, so
+# only a top on <dir>'s own path guarantees they end. A walk that could cycle would outlive the
+# hook timeout, and a skipped hook fails open, so top_block refuses the call instead.
+checkout_top() {
+  local t
+  t=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) && [[ -n "$t" ]] || return 0
+  t=$(cd -- "$t" 2>/dev/null && pwd -P) || return 0
+  [[ "$1" == "$t" || "$1" == "${t%/}"/* ]] || return 2
+  printf '%s' "$t"
+}
+top_block() { echo "BLOCKED: the checkout around $1 reports a top folder outside its own path." >&2; exit 2; }
 REPO_ROOT="$PROJ_DIR"; ANCHOR="$PROJ_DIR"
 if [[ -n "$HOOK_CWD" ]] && ! { [[ -n "$PROJ_DIR" ]] && git_dir "$PROJ_DIR" --git-common-dir >/dev/null; }; then
-  a_dir=$PWD
-  while a_top=$(git -C "$a_dir" rev-parse --show-toplevel 2>/dev/null) && [[ -n "$a_top" ]]; do
+  a_dir=$(pwd -P)
+  while a_top=$(checkout_top "$a_dir"); [[ $? -ne 2 ]] || top_block "$a_dir"; [[ -n "$a_top" ]]; do
     ANCHOR="$a_top"; REPO_ROOT="$a_top"
     [[ "$a_top" == / ]] && break
     a_dir=$(dirname "$a_top")
@@ -219,8 +232,8 @@ if [[ -n "$HOOK_CWD" ]] && ! { [[ -n "$PROJ_DIR" ]] && git_dir "$PROJ_DIR" --git
 fi
 if [[ -n "$HOOK_CWD" && -n "$ANCHOR" ]] && PROJ_COMMON=$(git_dir "$ANCHOR" --git-common-dir) \
    && PROJ_GITDIR=$(git_dir "$ANCHOR" --absolute-git-dir); then
-  wt_dir=$PWD
-  while wt_top=$(git -C "$wt_dir" rev-parse --show-toplevel 2>/dev/null) && [[ -n "$wt_top" ]]; do
+  wt_dir=$(pwd -P)
+  while wt_top=$(checkout_top "$wt_dir"); [[ $? -ne 2 ]] || top_block "$wt_dir"; [[ -n "$wt_top" ]]; do
     if [[ "$(git_dir "$wt_top" --git-common-dir)" == "$PROJ_COMMON" ]]; then
       [[ "$(git_dir "$wt_top" --absolute-git-dir)" == "$PROJ_GITDIR" ]] || REPO_ROOT="$wt_top"
       break
