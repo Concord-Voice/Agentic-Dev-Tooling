@@ -471,9 +471,9 @@ PROTECTED_PATTERNS+=$'\n''(^|/)\.[cC][lL][aA][uU][dD][eE]/[hH][oO][oO][kK].?[bB]
 # then, in an org folder, every one of ORG_TREES the delete reaches, as measured from that
 # tree's own root (AN ORG FOLDER).
 list_descendants() {
-  list_descendants_here "$1"
-  [[ -n "$ORG_TREES" ]] || return 0
   local p="$1" r
+  list_descendants_here "$p"
+  [[ -n "$ORG_TREES" ]] || return 0
   [[ "$p" == /* ]] || p="${REPO_ROOT:+${REPO_ROOT%/}/}$p"
   p="${p%/.}"; p="${p%/}"
   while IFS= read -r r; do
