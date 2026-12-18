@@ -309,20 +309,32 @@ if [[ -n "$HOOK_CWD" && -z "${PROTECT_SENSITIVE_ONE:-}" ]]; then
 fi
 # root_rels <path> -- the path as measured from each root it lies in (the checkout's, and in an
 # org folder each of ORG_TREES), one per line: what an anchored pattern (`^secret/`) is written
-# against. A relative path is taken from REPO_ROOT. Both spellings are measured: with "." and
-# ".." removed as text, and with its deepest existing folder resolved physically (symlinks).
+# against. A relative path is taken from REPO_ROOT. Every spelling is measured: "." and ".."
+# removed as text, and the path as the kernel resolves it (the raw path's deepest existing
+# folder through `cd -P`, so ".." applies after a link), following a link in the last
+# component to its end (40 hops; mk_block refuses longer chains for file tools).
 root_rels() {
-  local p="$1" r d tail q
-  [[ "$p" == /* ]] || p="${REPO_ROOT:+${REPO_ROOT%/}/}$p"
-  [[ "$p" == /* ]] || return 0
-  p=$(norm_path "$p"); d="${p%/*}"; tail="${p##*/}"
-  while [[ -n "$d" && ! -d "$d" ]]; do tail="${d##*/}/$tail"; d="${d%/*}"; done
-  q=$(cd -P -- "${d:-/}" 2>/dev/null && pwd -P) && q="${q%/}/$tail" || q="$p"
-  while IFS= read -r r; do
-    [[ -n "$r" ]] || continue
-    [[ "$p" == "${r%/}"/* ]] && printf '%s\n' "${p#"${r%/}"/}"
-    [[ "$q" != "$p" && "$q" == "${r%/}"/* ]] && printf '%s\n' "${q#"${r%/}"/}"
-  done <<< "$REPO_ROOT"$'\n'"$REPO_REAL"$'\n'"$ORG_TREES"
+  local c="$1" d tail t hops=0 cands r x
+  [[ "$c" == /* ]] || c="${REPO_ROOT:+${REPO_ROOT%/}/}$c"
+  [[ "$c" == /* ]] || return 0
+  cands="$c"
+  while :; do
+    d="${c%/*}"; tail="${c##*/}"
+    while [[ -n "$d" && ! -d "$d" ]]; do tail="${d##*/}/$tail"; d="${d%/*}"; done
+    d=$(cd -P -- "${d:-/}" 2>/dev/null && pwd -P) || break
+    c="${d%/}/$tail"; cands+=$'\n'"$c"
+    [[ -L "$c" ]] && (( ++hops <= 40 )) || break
+    t=$(readlink -- "$c") || break
+    [[ "$t" == /* ]] || t="${c%/*}/$t"
+    c="$t"; cands+=$'\n'"$c"
+  done
+  while IFS= read -r x; do
+    [[ -n "$x" ]] || continue
+    x=$(norm_path "$x")
+    while IFS= read -r r; do
+      [[ -n "$r" && "$x" == "${r%/}"/* ]] && printf '%s\n' "${x#"${r%/}"/}"
+    done <<< "$REPO_ROOT"$'\n'"$REPO_REAL"$'\n'"$ORG_TREES"
+  done <<< "$cands"
   return 0
 }
 # The repo root reached through symlinks, resolved once. Used to turn a physically
