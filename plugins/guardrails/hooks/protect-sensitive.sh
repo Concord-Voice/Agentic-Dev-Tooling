@@ -214,13 +214,16 @@ git_dir() {
 # only a top on <dir>'s own path guarantees they end. A walk that could cycle would outlive the
 # hook timeout, and a skipped hook fails open, so top_block refuses the call instead.
 checkout_top() {
-  local t
-  t=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) && [[ -n "$t" ]] || return 0
+  local dir="$1" t
+  t=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) && [[ -n "$t" ]] || return 0
   t=$(cd -- "$t" 2>/dev/null && pwd -P) || return 0
-  [[ "$1" == "$t" || "$1" == "${t%/}"/* ]] || return 2
+  [[ "$dir" == "$t" || "$dir" == "${t%/}"/* ]] || return 2
   printf '%s' "$t"
 }
-top_block() { echo "BLOCKED: the checkout around $1 reports a top folder outside its own path." >&2; exit 2; }
+top_block() {
+  local dir="$1"
+  echo "BLOCKED: the checkout around $dir reports a top folder outside its own path." >&2; exit 2
+}
 REPO_ROOT="$PROJ_DIR"; ANCHOR="$PROJ_DIR"
 if [[ -n "$HOOK_CWD" ]] && ! { [[ -n "$PROJ_DIR" ]] && git_dir "$PROJ_DIR" --git-common-dir >/dev/null; }; then
   a_dir=$(pwd -P)
