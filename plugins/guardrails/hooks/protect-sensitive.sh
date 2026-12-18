@@ -122,10 +122,17 @@ marker_trusted() {
 }
 
 # `protect-sensitive.sh --marker-path [project-dir]` prints the marker path for the current
-# branch. Pass the directory Claude Code was opened in when it is not the checkout root.
+# branch, keyed by the given root as is. With no argument the root is the project directory,
+# unless that is not a checkout (a folder holding several repositories): the hook then keys the
+# marker by the checkout the call runs in, so this uses the checkout around the current
+# directory. Run it there.
 if [[ "${1:-}" == --marker-path ]]; then
   MP_ROOT="${2:-${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null)}}"
-  MP_ROOT=$(cd "$MP_ROOT" 2>/dev/null && pwd -P) && bypass_marker_path "$MP_ROOT" && exit 0
+  MP_BDIR=.
+  if [[ -z "${2:-}" ]] && ! git -C "$MP_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+    MP_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || MP_ROOT=""; MP_BDIR="$MP_ROOT"
+  fi
+  [[ -n "$MP_ROOT" ]] && MP_ROOT=$(cd "$MP_ROOT" 2>/dev/null && pwd -P) && bypass_marker_path "$MP_ROOT" "$MP_BDIR" && exit 0
   echo "No marker path: no project directory, a project path with characters outside [A-Za-z0-9._ /-], no named branch, or a branch name with characters outside [A-Za-z0-9._/-]." >&2
   exit 1
 fi
@@ -202,11 +209,41 @@ git_dir() {
 # (the same git common directory): a registered worktree qualifies, a repository planted
 # inside a checkout never does, so its own config and marker are never read. A `cwd` in the
 # project's own checkout, or in none, keeps the project directory.
-REPO_ROOT="$PROJ_DIR"
-if [[ -n "$HOOK_CWD" && -n "$PROJ_DIR" ]] && PROJ_COMMON=$(git_dir "$PROJ_DIR" --git-common-dir) \
-   && PROJ_GITDIR=$(git_dir "$PROJ_DIR" --absolute-git-dir); then
-  wt_dir=$PWD
-  while wt_top=$(git -C "$wt_dir" rev-parse --show-toplevel 2>/dev/null) && [[ -n "$wt_top" ]]; do
+#
+# A project directory that is not a checkout (a folder holding several repositories) names no
+# repository, so REPO_ROOT stayed that folder and no branch, marker or config was ever found.
+# There the anchor is the OUTERMOST checkout around `cwd`, and the walk below then picks that
+# repository's innermost checkout around `cwd`: a registered worktree still qualifies, and a
+# repository planted inside a checkout still never does.
+# checkout_top <physical dir> -- the physical top folder of the checkout around <dir>; empty
+# when there is none. Status 2 when that top is neither <dir> nor one of its parents (a
+# core.worktree pointing elsewhere): the walks below step to the top's parent each pass, so
+# only a top on <dir>'s own path guarantees they end. A walk that could cycle would outlive the
+# hook timeout, and a skipped hook fails open, so top_block refuses the call instead.
+checkout_top() {
+  local dir="$1" t
+  t=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) && [[ -n "$t" ]] || return 0
+  t=$(cd -- "$t" 2>/dev/null && pwd -P) || return 0
+  [[ "$dir" == "$t" || "$dir" == "${t%/}"/* ]] || return 2
+  printf '%s' "$t"
+}
+top_block() {
+  local dir="$1"
+  echo "BLOCKED: the checkout around $dir reports a top folder outside its own path." >&2; exit 2
+}
+REPO_ROOT="$PROJ_DIR"; ANCHOR="$PROJ_DIR"
+if [[ -n "$HOOK_CWD" ]] && ! { [[ -n "$PROJ_DIR" ]] && git_dir "$PROJ_DIR" --git-common-dir >/dev/null; }; then
+  a_dir=$(pwd -P)
+  while a_top=$(checkout_top "$a_dir"); [[ $? -ne 2 ]] || top_block "$a_dir"; [[ -n "$a_top" ]]; do
+    ANCHOR="$a_top"; REPO_ROOT="$a_top"
+    [[ "$a_top" == / ]] && break
+    a_dir=$(dirname "$a_top")
+  done
+fi
+if [[ -n "$HOOK_CWD" && -n "$ANCHOR" ]] && PROJ_COMMON=$(git_dir "$ANCHOR" --git-common-dir) \
+   && PROJ_GITDIR=$(git_dir "$ANCHOR" --absolute-git-dir); then
+  wt_dir=$(pwd -P)
+  while wt_top=$(checkout_top "$wt_dir"); [[ $? -ne 2 ]] || top_block "$wt_dir"; [[ -n "$wt_top" ]]; do
     if [[ "$(git_dir "$wt_top" --git-common-dir)" == "$PROJ_COMMON" ]]; then
       [[ "$(git_dir "$wt_top" --absolute-git-dir)" == "$PROJ_GITDIR" ]] || REPO_ROOT="$wt_top"
       break
