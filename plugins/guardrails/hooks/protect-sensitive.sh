@@ -309,14 +309,21 @@ if [[ -n "$HOOK_CWD" && -z "${PROTECT_SENSITIVE_ONE:-}" ]]; then
 fi
 # root_rels <path> -- the path as measured from each root it lies in (the checkout's, and in an
 # org folder each of ORG_TREES), one per line: what an anchored pattern (`^secret/`) is written
-# against. A relative path is taken from REPO_ROOT.
+# against. A relative path is taken from REPO_ROOT. Both spellings are measured: with "." and
+# ".." removed as text, and with its deepest existing folder resolved physically (symlinks).
 root_rels() {
-  local p="$1" r
+  local p="$1" r d tail q
   [[ "$p" == /* ]] || p="${REPO_ROOT:+${REPO_ROOT%/}/}$p"
   [[ "$p" == /* ]] || return 0
+  p=$(norm_path "$p"); d="${p%/*}"; tail="${p##*/}"
+  while [[ -n "$d" && ! -d "$d" ]]; do tail="${d##*/}/$tail"; d="${d%/*}"; done
+  q=$(cd -P -- "${d:-/}" 2>/dev/null && pwd -P) && q="${q%/}/$tail" || q="$p"
   while IFS= read -r r; do
-    [[ -n "$r" && "$p" == "${r%/}"/* ]] && printf '%s\n' "${p#"${r%/}"/}"
+    [[ -n "$r" ]] || continue
+    [[ "$p" == "${r%/}"/* ]] && printf '%s\n' "${p#"${r%/}"/}"
+    [[ "$q" != "$p" && "$q" == "${r%/}"/* ]] && printf '%s\n' "${q#"${r%/}"/}"
   done <<< "$REPO_ROOT"$'\n'"$REPO_REAL"$'\n'"$ORG_TREES"
+  return 0
 }
 # The repo root reached through symlinks, resolved once. Used to turn a physically
 # resolved path back into a repo-relative one; empty when the root is unknown.
@@ -442,8 +449,9 @@ list_descendants() {
   [[ "$p" == /* ]] || p="${REPO_ROOT:+${REPO_ROOT%/}/}$p"
   p="${p%/.}"; p="${p%/}"
   while IFS= read -r r; do
-    if [[ "$r" == "$p" || "$r" == "$p"/* ]]; then git -C "$r" ls-files 2>/dev/null
-    elif [[ "$p" == "$r"/* ]]; then git -C "$r" ls-files -- "${p#"$r"/}" 2>/dev/null
+    # Untracked files too; ignored ones are skipped, as list_descendants_here skips them.
+    if [[ "$r" == "$p" || "$r" == "$p"/* ]]; then git -C "$r" ls-files -co --exclude-standard 2>/dev/null
+    elif [[ "$p" == "$r"/* ]]; then git -C "$r" ls-files -co --exclude-standard -- "${p#"$r"/}" 2>/dev/null
     fi
   done <<< "$ORG_TREES"
 }

@@ -221,6 +221,18 @@ reset_markers
 PROJ="$T" expect 2 "O1 cwd at the org folder: an Edit of a protected worktree file is blocked" "$T" edit "$WT/$L"
 PROJ="$T" expect 2 "O2 cwd at the org folder: rm -rf of a worktree holding protected files is blocked" "$T" bash "rm -rf main/.claude/worktrees/wt"
 PROJ="$T" expect 2 "O3 cwd at the org folder: a write under a worktree's anchored pattern is blocked" "$T" bash "cd out/wt2 && echo x > secret/k"
+side_repo() {
+  mkdir -p "$T/side/.claude" "$T/side/secret" && git init -q -b main "$T/side" \
+    && printf '%s\n' '{"hooks":{"protected_patterns":["^secret/"]}}' > "$T/side/.claude/repo-config.json" \
+    && echo a > "$T/side/secret/untracked"
+}
+side_repo || { echo "FAIL: side fixture" >&2; exit 1; }
+PROJ="$T" expect 2 "O3b cwd at the org folder: rm -rf reaching an untracked file under an anchored pattern is blocked" "$T" bash "rm -rf side"
+rm -rf "$T/side"
+PROJ="$T" expect 2 "O3c cwd at the org folder: an Edit spelled with .. is measured from the worktree's root" "$T" edit "$MAIN/../out/wt2/secret/k"
+ln -s "$WT2" "$T/wt2link"
+PROJ="$T" expect 2 "O3d cwd at the org folder: an Edit through a symlinked folder is measured from the worktree's root" "$T" edit "$T/wt2link/secret/k"
+rm -f "$T/wt2link"
 PROJ="$T" expect 0 "O4 cwd at the org folder: an unprotected Edit is allowed" "$T" edit "$MAIN/src/util.go"
 PROJ="$T" expect 0 "O5 cwd at the org folder: an unprotected delete is allowed" "$T" bash "rm -rf main/src"
 marker "$WT" "$L"
