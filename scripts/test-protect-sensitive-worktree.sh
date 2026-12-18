@@ -86,7 +86,13 @@ expect 0 "G2 an unprotected relative write in the worktree is allowed" "$WT" bas
 # the checkout around `cwd` decides, as when the session is opened on that checkout. Before,
 # the folder's missing config protected nothing from there, and from a process directory in
 # the worktree its config applied but no marker could ever be found.
-reset_markers; marker "$WT" "$L"
+# The helper, run in the checkout with that folder as the project directory, names the marker
+# the hook reads.
+mp_ws=$(cd "$WT" && CLAUDE_PROJECT_DIR="$T" bash "$HOOK" --marker-path)
+mp_wt=$(cd "$WT" && CLAUDE_PROJECT_DIR="$WT" bash "$HOOK" --marker-path "$WT")
+if [[ -n "$mp_wt" && "$mp_ws" == "$mp_wt" ]]; then NPASS=$((NPASS+1)); echo "ok   N9 non-git project dir: --marker-path names the checkout's marker"
+else NFAIL=$((NFAIL+1)); echo "FAIL N9 non-git project dir: --marker-path gave '$mp_ws', want '$mp_wt'"; fi
+reset_markers; mkdir -p "$(dirname "$mp_ws")"; printf '%s\n' "$L" > "$mp_ws"
 RUNDIR="$WT" PROJ="$T" expect 0 "N0 non-git project dir, hook run in the worktree: its marker allows" "$WT" edit "$WT/$L"
 PROJ="$T" expect 0 "N1 non-git project dir: the worktree's marker allows its listed path" "$WT" edit "$WT/$L"
 PROJ="$T" expect 0 "N2 non-git project dir: the marker allows a relative Bash write" "$WT" bash "echo x > $L"

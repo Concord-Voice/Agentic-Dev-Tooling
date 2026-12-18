@@ -122,10 +122,17 @@ marker_trusted() {
 }
 
 # `protect-sensitive.sh --marker-path [project-dir]` prints the marker path for the current
-# branch. Pass the directory Claude Code was opened in when it is not the checkout root.
+# branch, keyed by the given root as is. With no argument the root is the project directory,
+# unless that is not a checkout (a folder holding several repositories): the hook then keys the
+# marker by the checkout the call runs in, so this uses the checkout around the current
+# directory. Run it there.
 if [[ "${1:-}" == --marker-path ]]; then
   MP_ROOT="${2:-${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null)}}"
-  MP_ROOT=$(cd "$MP_ROOT" 2>/dev/null && pwd -P) && bypass_marker_path "$MP_ROOT" && exit 0
+  MP_BDIR=.
+  if [[ -z "${2:-}" ]] && ! git -C "$MP_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+    MP_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || MP_ROOT=""; MP_BDIR="$MP_ROOT"
+  fi
+  [[ -n "$MP_ROOT" ]] && MP_ROOT=$(cd "$MP_ROOT" 2>/dev/null && pwd -P) && bypass_marker_path "$MP_ROOT" "$MP_BDIR" && exit 0
   echo "No marker path: no project directory, a project path with characters outside [A-Za-z0-9._ /-], no named branch, or a branch name with characters outside [A-Za-z0-9._/-]." >&2
   exit 1
 fi
