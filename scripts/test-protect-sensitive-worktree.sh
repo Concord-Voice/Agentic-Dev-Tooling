@@ -14,6 +14,8 @@ T="$(cd "$(mktemp -d)" && pwd -P)"; trap 'rm -rf "$T"' EXIT
 export HOME="$T/home"; mkdir -p "$HOME/.claude"
 MAIN="$T/main"; WT="$MAIN/.claude/worktrees/wt"
 NFAIL=0; NPASS=0
+# Repeated fixtures: a config that protects nothing, and an unprotected relative write.
+RC_EMPTY='{"hooks":{"protected_patterns":[]}}'; W_UTIL='echo x > src/util.go'
 git_t() { git -c user.email=t@t -c user.name=t "$@"; }
 
 if ! ( mkdir -p "$MAIN" && cd "$MAIN" && git init -q -b main \
@@ -74,15 +76,15 @@ expect 2 "D3 main's marker still blocks an unlisted path in main" "$MAIN" edit "
 # marker of its own, must not become the checkout: the worktree's rules still apply.
 reset_markers
 ( cd "$WT/services" && git init -q -b main && mkdir -p .claude \
-  && echo '{"hooks":{"protected_patterns":[]}}' > .claude/repo-config.json ) || { echo "FAIL: nested fixture" >&2; exit 1; }
+  && echo "$RC_EMPTY" > .claude/repo-config.json ) || { echo "FAIL: nested fixture" >&2; exit 1; }
 marker "$WT/services" "auth/login.go"
 expect 2 "F1 a nested repo's marker does not authorize an Edit from inside it" "$WT/services" edit "$WT/$L"
 expect 2 "F2 a nested repo's marker does not authorize a relative Bash write from inside it" "$WT/services" bash "echo x > auth/login.go"
 expect 2 "F3 a nested repo's empty config does not lift protection" "$WT/services" bash "rm -rf auth"
 rm -rf "$WT/services/.git" "$WT/services/.claude"
 
-expect 2 "G1 a Bash call whose cwd cannot be entered is blocked" "$T/missing" bash "echo x > src/util.go"
-expect 0 "G2 an unprotected relative write in the worktree is allowed" "$WT" bash "echo x > src/util.go"
+expect 2 "G1 a Bash call whose cwd cannot be entered is blocked" "$T/missing" bash "$W_UTIL"
+expect 0 "G2 an unprotected relative write in the worktree is allowed" "$WT" bash "$W_UTIL"
 
 # A session opened on a folder that holds checkouts but is not one itself (an org workspace):
 # the checkout around `cwd` decides, as when the session is opened on that checkout. Before,
@@ -103,7 +105,7 @@ PROJ="$T" expect 2 "N4 non-git project dir: the worktree's marker does not autho
 reset_markers
 PROJ="$T" expect 2 "N5 non-git project dir: no marker still blocks" "$WT" edit "$WT/$L"
 ( cd "$WT/services" && git init -q -b main && mkdir -p .claude \
-  && echo '{"hooks":{"protected_patterns":[]}}' > .claude/repo-config.json ) || { echo "FAIL: nested fixture" >&2; exit 1; }
+  && echo "$RC_EMPTY" > .claude/repo-config.json ) || { echo "FAIL: nested fixture" >&2; exit 1; }
 marker "$WT/services" "auth/login.go"
 PROJ="$T" expect 2 "N6 non-git project dir: a nested repo's marker does not authorize an Edit" "$WT/services" edit "$WT/$L"
 PROJ="$T" expect 2 "N7 non-git project dir: a nested repo's empty config does not lift protection" "$WT/services" bash "rm -rf auth"
@@ -120,7 +122,7 @@ rm -rf "$T/off" "$T/elsewhere"
 reset_markers
 cp "$MAIN/.claude/repo-config.json" "$T/rc.bak"
 echo '{"hooks":{"protected_patterns":["/auth/","/src/"]}}' > "$MAIN/.claude/repo-config.json"
-echo '{"hooks":{"protected_patterns":[]}}' > "$WT/.claude/repo-config.json"
+echo "$RC_EMPTY" > "$WT/.claude/repo-config.json"
 expect 2 "H1 the project directory's config still protects in the worktree" "$WT" edit "$WT/src/util.go"
 expect 2 "H2 a worktree config that protects nothing does not lift protection" "$WT" bash "echo x > $L"
 cp "$T/rc.bak" "$MAIN/.claude/repo-config.json"; ( cd "$WT" && git checkout -q -- .claude/repo-config.json )
@@ -165,9 +167,9 @@ expect 0 "M51 a glob under home still runs" "$MAIN" bash 'ls ~/Dev/*.md'
 expect 0 "M26 a variable beside the project's .claude still runs" "$MAIN" bash 't=$(mktemp); jq . .claude/repo-config.json > "$t"'
 [[ ! -e "$HOME/.claude/hook-bypass" ]] || { NFAIL=$((NFAIL+1)); echo "FAIL M9 the hook created the marker folder"; }
 # With nothing protected a marker grants nothing, so the folder check is skipped too.
-echo '{"hooks":{"protected_patterns":[]}}' > "$MAIN/.claude/repo-config.json"
+echo "$RC_EMPTY" > "$MAIN/.claude/repo-config.json"
 expect 2 "M10 nothing protected: the marker folder is still guarded (markers are global)" "$MAIN" bash 'echo x > ~/.claude/hook-bypass/k/b.txt'
-expect 0 "M20 nothing protected: other writes skip the walk" "$MAIN" bash 'echo x > src/util.go'
+expect 0 "M20 nothing protected: other writes skip the walk" "$MAIN" bash "$W_UTIL"
 cp "$T/rc.bak" "$MAIN/.claude/repo-config.json"
 
 cp "$T/rc.bak" "$MAIN/.claude/repo-config.json"
@@ -177,7 +179,7 @@ cp "$T/rc.bak" "$MAIN/.claude/repo-config.json"
 # one and its marker granted. Planted repositories may only add protection, and no marker
 # grants while two repositories are involved.
 reset_markers
-mkdir -p "$T/.claude" && printf '%s\n' '{"hooks":{"protected_patterns":[]}}' > "$T/.claude/repo-config.json"
+mkdir -p "$T/.claude" && printf '%s\n' "$RC_EMPTY" > "$T/.claude/repo-config.json"
 git init -q -b main "$T" || { echo "FAIL: planted fixture" >&2; exit 1; }
 PROJ="$T" expect 2 "P1 planted repo at the project dir: an Edit in the worktree is still blocked" "$WT" edit "$WT/$L"
 PROJ="$T" expect 2 "P2 planted repo at the project dir: a relative Bash write is still blocked" "$WT" bash "echo x > $L"
@@ -185,7 +187,7 @@ marker "$WT" "$L"
 mp_t=$(cd "$T" && CLAUDE_PROJECT_DIR="$T" bash "$HOOK" --marker-path "$T") && mkdir -p "$(dirname "$mp_t")" \
   && printf '%s\n' "main/.claude/worktrees/wt/$L" > "$mp_t"
 PROJ="$T" expect 2 "P3 planted repo at the project dir: no marker grants (worktree's or planted repo's)" "$WT" edit "$WT/$L"
-PROJ="$T" expect 0 "P4 planted repo at the project dir: an unprotected write still runs" "$WT" bash "echo x > src/util.go"
+PROJ="$T" expect 0 "P4 planted repo at the project dir: an unprotected write still runs" "$WT" bash "$W_UTIL"
 reset_markers; rm -rf "$T/.git" "$T/.claude"
 
 # A worktree outside the project dir, inside a planted repository. Neither the outermost
@@ -193,7 +195,7 @@ reset_markers; rm -rf "$T/.git" "$T/.claude"
 # from, so each checkout is judged as its own session. The anchored pattern catches the miss.
 OUT="$T/out"; WT2="$OUT/wt2"
 planted_around() {
-  mkdir -p "$OUT/.claude" && printf '%s\n' '{"hooks":{"protected_patterns":[]}}' > "$OUT/.claude/repo-config.json" \
+  mkdir -p "$OUT/.claude" && printf '%s\n' "$RC_EMPTY" > "$OUT/.claude/repo-config.json" \
     && git init -q -b main "$OUT" && git -C "$MAIN" worktree add -q -b feature/wt2 "$WT2" \
     && printf '%s\n' '{"hooks":{"protected_patterns":["/auth/","^secret/"]}}' > "$WT2/.claude/repo-config.json" \
     && mkdir -p "$WT2/secret" && echo a > "$WT2/secret/k"
@@ -205,7 +207,7 @@ PROJ="$T" expect 2 "P7 worktree in a planted repo: the planted repo's empty conf
 marker "$WT2" "secret/k"
 PROJ="$T" expect 2 "P8 worktree in a planted repo: its marker grants nothing while two repos are involved" "$WT2" edit "$WT2/secret/k"
 reset_markers
-PROJ="$T" expect 0 "P9 worktree in a planted repo: an unprotected write still runs" "$WT2" bash "echo x > src/util.go"
+PROJ="$T" expect 0 "P9 worktree in a planted repo: an unprotected write still runs" "$WT2" bash "$W_UTIL"
 PROJ="$MAIN" expect 2 "P10 session on main, worktree in a planted repo: the anchored pattern still blocks" "$WT2" bash "echo x > secret/k"
 
 # A session on the main checkout behaves exactly as before: its markers grant, in main and in
@@ -279,7 +281,7 @@ expect 2 "R2 worktree inside secret/: its .claude/skills file is not exempt" "$W
 expect 2 "R3 worktree inside secret/: a relative Bash write is blocked" "$WT5" bash "echo x > y"
 expect 0 "R4 worktree inside secret/: an unprotected main file stays editable" "$WT5" edit "$MAIN/src/util.go"
 expect 0 "R5 worktree under .claude/worktrees/: an ordinary file stays editable" "$WT" edit "$WT/src/util.go"
-expect 0 "R6 worktree under .claude/worktrees/: a relative Bash write stays allowed" "$WT" bash "echo x > src/util.go"
+expect 0 "R6 worktree under .claude/worktrees/: a relative Bash write stays allowed" "$WT" bash "$W_UTIL"
 expect 0 "R7 worktree under .claude/worktrees/: its skill file stays exempt" "$WT" edit "$WT/.claude/skills/auth/SKILL.md"
 expect 2 "R8 worktree under .claude/worktrees/: its settings.json stays protected" "$WT" edit "$WT/.claude/settings.json"
 git -C "$MAIN" worktree remove --force "$WT5"; rm -rf "$MAIN/secret"

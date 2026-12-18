@@ -369,9 +369,11 @@ RC_PROJ=""
 . "$HOOK_DIR/default-branch-config.sh" 2>/dev/null
 RC_DEFAULT=""
 declare -F rc_default_config >/dev/null && RC_DEFAULT=$(rc_default_config "$REPO_ROOT") || RC_DEFAULT=""
-PROTECTED_PATTERNS=$( { [[ -f "$RC_FILE" ]] && jq -r '.hooks.protected_patterns[]? // empty' "$RC_FILE"
-  [[ -n "$RC_PROJ" && -f "$RC_PROJ" ]] && jq -r '.hooks.protected_patterns[]? // empty' "$RC_PROJ"
-  [[ -n "$RC_DEFAULT" ]] && jq -r '.hooks.protected_patterns[]? // empty' <<<"$RC_DEFAULT"
+# The jq filter that reads a config's protected patterns.
+PP_FILTER='.hooks.protected_patterns[]? // empty'
+PROTECTED_PATTERNS=$( { [[ -f "$RC_FILE" ]] && jq -r "$PP_FILTER" "$RC_FILE"
+  [[ -n "$RC_PROJ" && -f "$RC_PROJ" ]] && jq -r "$PP_FILTER" "$RC_PROJ"
+  [[ -n "$RC_DEFAULT" ]] && jq -r "$PP_FILTER" <<<"$RC_DEFAULT"
   # One jq for every config, since an org folder can hold hundreds of worktrees. A malformed
   # file stops jq there, hiding the files after it, so a failed batch is read file by file.
   m_cfgs=()
@@ -379,12 +381,12 @@ PROTECTED_PATTERNS=$( { [[ -f "$RC_FILE" ]] && jq -r '.hooks.protected_patterns[
     [[ -n "$m_c" && -f "$m_c/.claude/repo-config.json" ]] && m_cfgs+=("$m_c/.claude/repo-config.json")
   done <<< "$MULTI_ROOTS"$'\n'"$ORG_TREES"
   if [[ ${#m_cfgs[@]} -gt 0 ]]; then
-    jq -r '.hooks.protected_patterns[]? // empty' "${m_cfgs[@]}" \
-      || for m_c in "${m_cfgs[@]}"; do jq -r '.hooks.protected_patterns[]? // empty' "$m_c"; done
+    jq -r "$PP_FILTER" "${m_cfgs[@]}" \
+      || for m_c in "${m_cfgs[@]}"; do jq -r "$PP_FILTER" "$m_c"; done
   fi
   while IFS= read -r m_c; do
     [[ -n "$m_c" ]] && declare -F rc_default_config >/dev/null && m_d=$(rc_default_config "$m_c") \
-      && jq -r '.hooks.protected_patterns[]? // empty' <<<"$m_d"
+      && jq -r "$PP_FILTER" <<<"$m_d"
   done <<< "$ORG_CHILDREN"; } 2>/dev/null | awk 'NF && !seen[$0]++')
 # No patterns means nothing is protected, so the exit below skips the walk instead of paying
 # for it on every Bash call. The file-tool backstop and the shell text check for the marker
