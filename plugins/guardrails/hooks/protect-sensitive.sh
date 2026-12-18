@@ -2308,9 +2308,21 @@ while [[ -n "$meta_d" && ! -d "$meta_d" && ! -L "$meta_d" ]]; do
 done
 if [[ "$meta_abs" == /* && ! -L "$meta_abs" && "/$meta_tail/" != */../* ]] \
    && meta_d=$(cd -P -- "${meta_d:-/}" 2>/dev/null && /bin/pwd -P); then
-  while IFS= read -r meta_root; do
+  for meta_root in "${REPO_REAL:-}" "$(cd -P -- "${HOME%/}" 2>/dev/null && /bin/pwd -P)"; do
     [[ -n "$meta_root" && "${meta_d%/}/$meta_tail" =~ ^"$meta_root"/\.claude/(agents|skills|rules)/ ]] && exit 0
-  done <<< "${REPO_REAL:-}"$'\n'"$(cd -P -- "${HOME%/}" 2>/dev/null && /bin/pwd -P)"$'\n'"$ORG_TREES"
+  done
+  # An org tree owns its metadata only when it is where it is listed (a planted repository can
+  # list any folder as a worktree) and no root sees the tree itself as protected: a worktree
+  # added inside services/auth/ exempts nothing there.
+  while IFS= read -r meta_root; do
+    [[ -n "$meta_root" && "${meta_d%/}/$meta_tail" =~ ^"$meta_root"/\.claude/(agents|skills|rules)/ ]] || continue
+    [[ "$(cd -P -- "$meta_root" 2>/dev/null && /bin/pwd -P)" == "$meta_root" ]] || continue
+    meta_ok=1
+    while IFS= read -r meta_rel; do
+      matches_protected "${meta_rel%/}/"; [[ $? -eq 1 ]] || meta_ok=""
+    done <<< "$meta_root"$'\n'"$(root_rels "$meta_root")"
+    [[ -n "$meta_ok" ]] && exit 0
+  done <<< "$ORG_TREES"
 fi
 check_or_die "$FILE_PATH" "Editing security-critical file: $FILE_PATH"
 # The path from the checkout's root as well, which is what an anchored pattern (`^secret/`)
