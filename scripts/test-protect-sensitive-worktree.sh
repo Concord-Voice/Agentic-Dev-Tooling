@@ -237,7 +237,19 @@ PROJ="$T" expect 2 "O3e cwd at the org folder: .. after a symlinked folder appli
 PROJ="$T" expect 2 "O3f cwd at the org folder: an Edit of a link to a protected file is blocked" "$T" edit "$T/klink"
 mkdir -p "$T/dummy/sub" && ln -s "$T/dummy/sub" "$T/xl"
 PROJ="$T" expect 2 "O3g cwd at the org folder: the text reading of .. is link-followed too" "$T" edit "$T/xl/../klink"
+PROJ="$T" expect 2 "O3h cwd at the org folder: the text reading of .. lands on a plain protected file" "$T" edit "$T/xl/../out/wt2/secret/k"
 rm -f "$T/wt2link" "$T/sublink" "$T/klink" "$T/xl"; rm -rf "$T/dummy"; rmdir "$WT2/secret/sub"
+# Claude metadata keeps its exemption (names may hold protected terms), but a link under it to
+# a protected file is still followed. In an org folder the checkouts in it own their metadata.
+mkdir -p "$MAIN/.claude/skills/auth" && echo a > "$MAIN/.claude/skills/auth/SKILL.md" \
+  && ln -s "$MAIN/$L" "$MAIN/.claude/skills/lnk.md" && ln -s "$MAIN/$L" "$MAIN/src/klink" \
+  || { echo "FAIL: metadata fixture" >&2; exit 1; }
+expect 0 "Q1 session on main: a skill file named after a protected term is allowed" "$MAIN" edit "$MAIN/.claude/skills/auth/SKILL.md"
+PROJ="$T" expect 0 "Q2 cwd at the org folder: a checkout's skill file named after a protected term is allowed" "$T" edit "$MAIN/.claude/skills/auth/SKILL.md"
+expect 2 "Q3 session on main: a link under .claude/skills to a protected file is blocked" "$MAIN" edit "$MAIN/.claude/skills/lnk.md"
+PROJ="$T" expect 2 "Q4 cwd at the org folder: a link under .claude/skills to a protected file is blocked" "$T" edit "$MAIN/.claude/skills/lnk.md"
+expect 2 "Q5 a relative Edit path naming a link to a protected file resolves from cwd" "$MAIN/src" edit "klink"
+rm -rf "$MAIN/.claude/skills" "$MAIN/src/klink"
 PROJ="$T" expect 0 "O4 cwd at the org folder: an unprotected Edit is allowed" "$T" edit "$MAIN/src/util.go"
 PROJ="$T" expect 0 "O5 cwd at the org folder: an unprotected delete is allowed" "$T" bash "rm -rf main/src"
 marker "$WT" "$L"

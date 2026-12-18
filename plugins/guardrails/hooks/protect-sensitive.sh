@@ -2297,17 +2297,20 @@ marker_allows "$FILE_PATH" && exit 0
 # Skip non-executable Claude metadata (names may contain security terms) -- judged on where
 # the write lands, so neither ".." nor a symlink under .claude/skills reaches a protected
 # file through it. Only the project's own folders and the user's count. The deepest folder
-# that exists is resolved; the rest (a new skill folder) may not hold "..".
-meta_abs="$FILE_PATH"; [[ "$meta_abs" == /* ]] || meta_abs="${REPO_ROOT:-$PWD}/$meta_abs"
+# that exists is resolved; the rest (a new skill folder) may not hold "..". In an org folder
+# each checkout in it, and its worktrees (ORG_TREES), owns its metadata. Only an absolute path
+# is exempt: a relative one could be read from the checkout or from `cwd`, and only one of
+# those readings would be judged.
+meta_abs="$FILE_PATH"
 meta_d="${meta_abs%/*}"; meta_tail="${meta_abs##*/}"
 while [[ -n "$meta_d" && ! -d "$meta_d" && ! -L "$meta_d" ]]; do
   meta_tail="${meta_d##*/}/$meta_tail"; meta_d="${meta_d%/*}"
 done
-if [[ ! -L "$meta_abs" && "/$meta_tail/" != */../* ]] \
+if [[ "$meta_abs" == /* && ! -L "$meta_abs" && "/$meta_tail/" != */../* ]] \
    && meta_d=$(cd -P -- "${meta_d:-/}" 2>/dev/null && /bin/pwd -P); then
-  for meta_root in "${REPO_REAL:-}" "$(cd -P -- "${HOME%/}" 2>/dev/null && /bin/pwd -P)"; do
+  while IFS= read -r meta_root; do
     [[ -n "$meta_root" && "${meta_d%/}/$meta_tail" =~ ^"$meta_root"/\.claude/(agents|skills|rules)/ ]] && exit 0
-  done
+  done <<< "${REPO_REAL:-}"$'\n'"$(cd -P -- "${HOME%/}" 2>/dev/null && /bin/pwd -P)"$'\n'"$ORG_TREES"
 fi
 check_or_die "$FILE_PATH" "Editing security-critical file: $FILE_PATH"
 # The path from the checkout's root as well, which is what an anchored pattern (`^secret/`)
@@ -2315,4 +2318,10 @@ check_or_die "$FILE_PATH" "Editing security-critical file: $FILE_PATH"
 while IFS= read -r e_rel; do
   [[ -n "$e_rel" ]] && check_or_die "$e_rel" "Editing security-critical file: $FILE_PATH"
 done <<< "$(root_rels "$FILE_PATH")"
+# A relative path is also read from `cwd`, where a file tool resolves it.
+if [[ "$FILE_PATH" != /* ]]; then
+  while IFS= read -r e_rel; do
+    [[ -n "$e_rel" ]] && check_or_die "$e_rel" "Editing security-critical file: $FILE_PATH"
+  done <<< "$(root_rels "${PWD%/}/$FILE_PATH")"
+fi
 exit 0
