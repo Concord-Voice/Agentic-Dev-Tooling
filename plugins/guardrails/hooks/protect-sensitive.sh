@@ -310,23 +310,27 @@ fi
 # root_rels <path> -- the path as measured from each root it lies in (the checkout's, and in an
 # org folder each of ORG_TREES), one per line: what an anchored pattern (`^secret/`) is written
 # against. A relative path is taken from REPO_ROOT. Every spelling is measured: "." and ".."
-# removed as text, and the path as the kernel resolves it (the raw path's deepest existing
-# folder through `cd -P`, so ".." applies after a link), following a link in the last
-# component to its end (40 hops; mk_block refuses longer chains for file tools).
+# removed as text, and the path as the kernel resolves it (the deepest existing folder through
+# `cd -P`, so ".." applies after a link), following a link in the last component to its end
+# (40 hops; mk_block refuses longer chains for file tools). Both the raw path and its
+# text-tidied reading are resolved that way.
 root_rels() {
-  local c="$1" d tail t hops=0 cands r x
-  [[ "$c" == /* ]] || c="${REPO_ROOT:+${REPO_ROOT%/}/}$c"
-  [[ "$c" == /* ]] || return 0
-  cands="$c"
-  while :; do
-    d="${c%/*}"; tail="${c##*/}"
-    while [[ -n "$d" && ! -d "$d" ]]; do tail="${d##*/}/$tail"; d="${d%/*}"; done
-    d=$(cd -P -- "${d:-/}" 2>/dev/null && pwd -P) || break
-    c="${d%/}/$tail"; cands+=$'\n'"$c"
-    [[ -L "$c" ]] && (( ++hops <= 40 )) || break
-    t=$(readlink -- "$c") || break
-    [[ "$t" == /* ]] || t="${c%/*}/$t"
-    c="$t"; cands+=$'\n'"$c"
+  local raw="$1" c d tail t hops cands="" r x
+  [[ "$raw" == /* ]] || raw="${REPO_ROOT:+${REPO_ROOT%/}/}$raw"
+  [[ "$raw" == /* ]] || return 0
+  # Both readings start a chain, as mk_block's do: the raw path, and ".." tidied as text first.
+  for c in "$raw" "$(norm_path "$raw")"; do
+    cands+="$c"$'\n'; hops=0
+    while :; do
+      d="${c%/*}"; tail="${c##*/}"
+      while [[ -n "$d" && ! -d "$d" ]]; do tail="${d##*/}/$tail"; d="${d%/*}"; done
+      d=$(cd -P -- "${d:-/}" 2>/dev/null && pwd -P) || break
+      c="${d%/}/$tail"; cands+="$c"$'\n'
+      [[ -L "$c" ]] && (( ++hops <= 40 )) || break
+      t=$(readlink -- "$c") || break
+      [[ "$t" == /* ]] || t="${c%/*}/$t"
+      c="$t"; cands+="$c"$'\n'
+    done
   done
   while IFS= read -r x; do
     [[ -n "$x" ]] || continue
