@@ -139,17 +139,27 @@ fi
 # A hook that outlives the harness timeout is skipped, which fails OPEN, and the
 # Bash walk below grows with the number of segments. So the work runs under its own
 # 20s deadline (the hook timeout is 30s) and running out of time blocks.
-# ponytail: no timeout/gtimeout binary (stock macOS) means no deadline; install
-# coreutils to get one.
+# Without timeout/gtimeout (stock macOS) a watchdog keeps the same deadline. The work runs
+# as its own process group (set -m while starting it), so the watchdog also stops any git
+# it is stuck in (a .git/config that is a FIFO blocks git forever).
 if [[ -z "${PROTECT_SENSITIVE_INNER:-}" ]]; then
   DEADLINE_BIN=$(command -v timeout || command -v gtimeout || true)
   if [[ -n "$DEADLINE_BIN" ]]; then
     PROTECT_SENSITIVE_INNER=1 "$DEADLINE_BIN" 20 bash "$0" "$@"; rc=$?
-    if [[ "$rc" -eq 124 ]]; then
-      echo "BLOCKED: protect-sensitive.sh could not check this command within 20s. Split it into shorter commands." >&2; exit 2
-    fi
-    exit "$rc"
+  else
+    set -m
+    PROTECT_SENSITIVE_INNER=1 bash "$0" "$@" & dl_pid=$!
+    ( sleep 20; kill -TERM -- "-$dl_pid" 2>/dev/null; sleep 1; kill -KILL -- "-$dl_pid" 2>/dev/null ) >/dev/null 2>&1 & dl_dog=$!
+    set +m  # the groups stay; this only silences job notices on stdout
+    wait "$dl_pid"; rc=$?
+    kill -TERM -- "-$dl_dog" 2>/dev/null
+    # Killed by the watchdog: TERM (143) or KILL (137) reads as the timeout binary's 124.
+    [[ "$rc" -eq 143 || "$rc" -eq 137 ]] && rc=124
   fi
+  if [[ "$rc" -eq 124 ]]; then
+    echo "BLOCKED: protect-sensitive.sh could not check this command within 20s. Split it into shorter commands." >&2; exit 2
+  fi
+  exit "$rc"
 fi
 if ! command -v jq >/dev/null 2>&1; then
   echo "BLOCKED: jq is required for protect-sensitive.sh but is not installed." >&2; exit 2

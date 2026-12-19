@@ -289,5 +289,23 @@ expect 2 "R8 worktree under .claude/worktrees/: its settings.json stays protecte
 git -C "$MAIN" worktree remove --force "$WT5"; rm -rf "$MAIN/secret"
 cp "$T/rc.bak" "$MAIN/.claude/repo-config.json"
 
+# No timeout/gtimeout on PATH (stock macOS): the hook keeps its own deadline. A child of the
+# org folder whose .git/config is a FIFO hangs git; the call must block, not outlive the
+# harness timeout (a skipped hook fails open). NODL holds every PATH command but those two.
+NODL="$T/nodl"; mkdir -p "$NODL"
+IFS=: read -ra nodl_dirs <<< "$PATH"
+for d in "${nodl_dirs[@]}"; do
+  for f in "$d"/*; do
+    n="${f##*/}"
+    [[ -x "$f" && ! -d "$f" && "$n" != timeout && "$n" != gtimeout && ! -e "$NODL/$n" ]] && ln -s "$f" "$NODL/$n"
+  done
+done
+PATH="$NODL" expect 0 "X1 no timeout binary: an unprotected write is still checked and allowed" "$MAIN" bash "$W_UTIL"
+PATH="$NODL" expect 2 "X2 no timeout binary: a protected Edit is still blocked" "$MAIN" edit "$MAIN/$L"
+mkdir -p "$T/fifo/.git/objects" "$T/fifo/.git/refs" && echo 'ref: refs/heads/main' > "$T/fifo/.git/HEAD" \
+  && mkfifo "$T/fifo/.git/config" || { echo "FAIL: fifo fixture" >&2; exit 1; }
+PROJ="$T" PATH="$NODL" expect 2 "X3 no timeout binary: a child whose .git/config blocks git hits the deadline" "$T" edit "$MAIN/src/util.go"
+rm -rf "$T/fifo"
+
 echo "passed: $NPASS   failed: $NFAIL"
 [[ "$NFAIL" -eq 0 ]]
