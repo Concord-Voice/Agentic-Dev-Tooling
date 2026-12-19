@@ -2315,11 +2315,14 @@ marker_allows "$FILE_PATH" && exit 0
 # each checkout in it, and its worktrees (ORG_TREES), owns its metadata. Only an absolute path
 # is exempt: a relative one could be read from the checkout or from `cwd`, and only one of
 # those readings would be judged.
-meta_abs="$FILE_PATH"
-meta_d="${meta_abs%/*}"; meta_tail="${meta_abs##*/}"
-while [[ -n "$meta_d" && ! -d "$meta_d" && ! -L "$meta_d" ]]; do
-  meta_tail="${meta_d##*/}/$meta_tail"; meta_d="${meta_d%/*}"
-done
+# (The walk below also needs the leading "/": a relative name never shortens to "".)
+meta_abs="$FILE_PATH"; meta_d=""; meta_tail=""
+if [[ "$meta_abs" == /* ]]; then
+  meta_d="${meta_abs%/*}"; meta_tail="${meta_abs##*/}"
+  while [[ -n "$meta_d" && ! -d "$meta_d" && ! -L "$meta_d" ]]; do
+    meta_tail="${meta_d##*/}/$meta_tail"; meta_d="${meta_d%/*}"
+  done
+fi
 if [[ "$meta_abs" == /* && ! -L "$meta_abs" && "/$meta_tail/" != */../* ]] \
    && meta_d=$(cd -P -- "${meta_d:-/}" 2>/dev/null && /bin/pwd -P); then
   meta_home=$(cd -P -- "${HOME%/}" 2>/dev/null && /bin/pwd -P)

@@ -254,6 +254,8 @@ expect 2 "Q5 a relative Edit path naming a link to a protected file resolves fro
 rm -rf "$MAIN/.claude/skills" "$MAIN/src/klink"
 git -C "$MAIN" worktree add -q -b feature/wt4 "$MAIN/services/auth/wt4" || { echo "FAIL: nested worktree fixture" >&2; exit 1; }
 PROJ="$T" expect 2 "Q6 cwd at the org folder: a worktree inside a protected folder does not exempt its metadata" "$T" edit "$MAIN/services/auth/wt4/.claude/skills/x.md"
+expect 0 "Q7 a relative Edit basename that is not protected is allowed (no hang)" "$MAIN" edit "README.md"
+expect 0 "Q8 a relative Edit path under a folder that does not exist yet is allowed (no hang)" "$MAIN" edit "newdir/sub/x.go"
 git -C "$MAIN" worktree remove --force "$MAIN/services/auth/wt4"
 PROJ="$T" expect 0 "O4 cwd at the org folder: an unprotected Edit is allowed" "$T" edit "$MAIN/src/util.go"
 PROJ="$T" expect 0 "O5 cwd at the org folder: an unprotected delete is allowed" "$T" bash "rm -rf main/src"
